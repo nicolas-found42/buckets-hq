@@ -72,6 +72,20 @@ test('prepares ordered image and video slides and publishes only when asked', as
   assert.ok(calls.every(call => call.authorization === 'Bearer ' + TOKEN && !('access_token' in call.fields)));
 });
 
+test('prepares a single image or reel as one container without carousel children', async t => {
+  const { calls, env } = await instagram(t);
+  const image = await prepare(env, { caption, files: [{ video: false, alt: 'One image' }] }, ['https://slides.invalid/only.jpg']);
+  assert.equal(image, 'c1');
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => call.fields), [
+    { image_url: 'https://slides.invalid/only.jpg', alt_text: 'One image', caption },
+  ]);
+  const reel = await prepare(env, { caption, files: [{ video: true }] }, ['https://slides.invalid/only.mp4']);
+  assert.equal(reel, 'c2');
+  assert.deepEqual(calls.filter(call => call.method === 'POST').at(-1).fields, {
+    media_type: 'REELS', video_url: 'https://slides.invalid/only.mp4', caption,
+  });
+});
+
 test('refuses a mismatched account or duplicate caption before creating any containers', async t => {
   const wrongAccount = await instagram(t, { username: 'another.page' });
   await assert.rejects(prepare(wrongAccount.env, carousel, urls), /different Instagram account/);

@@ -135,7 +135,7 @@ export const DRAFT_QUESTIONS = {
   ...QUESTIONS,
   trust_fake: {
     type: 'noul',
-    instructions: 'Does this present a fabricated quote or invented event as a believable fact about a real person? Use fragment checks for this exact copy. A predicted winner or possession in a clearly fictional matchup is not a report. Preserve scrutiny of actual attributions inside fiction. Distinguish a missing citation from evidence of invention.',
+    instructions: 'Does this present a fabricated quote or invented event as a believable fact about a real person? Use fragment checks for this exact copy. A predicted winner or possession in a clearly fictional matchup is not a report. A message from an object or group in a clearly fictional prop format (such as a phone slip, payphone screen or notepad) is not a report about a real person. Preserve scrutiny of actual attributions to real people, even inside jokes. Distinguish a missing citation from evidence of invention.',
     criteria: {
       true: 'A believable fabricated report or invented quotation attributed to a real person',
       false: 'Source-backed statistics or reporting, a hypothetical question, or obvious fiction such as a talking object',

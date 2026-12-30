@@ -86,26 +86,29 @@ export async function verifyConnection(env) {
 export async function prepare(env, job, urls) {
   const config = settings(env);
   const { files, caption, progress } = job;
-  if (!Array.isArray(files) || files.length < 2 || files.length > 20 ||
+  if (!Array.isArray(files) || files.length < 1 || files.length > 20 ||
       !Array.isArray(urls) || urls.length !== files.length || typeof caption !== 'string' || !caption.trim() ||
       files.some(file => typeof file?.video !== 'boolean'))
-    throw new Error('The hosted carousel needs a caption and 2 to 20 ordered slides.');
+    throw new Error('The hosted post needs a caption and 1 to 20 ordered slides.');
 
   let carousel = progress?.carousel;
   const childIds = progress?.childIds ?? [];
-  if (progress != null && (!Array.isArray(childIds) || childIds.length !== files.length ||
+  const single = files.length === 1;
+  if (!single && progress != null && (!Array.isArray(childIds) || childIds.length !== files.length ||
       childIds.some(id => typeof id !== 'string' || !ID.test(id)) || new Set(childIds).size !== files.length ||
       carousel !== undefined && (typeof carousel !== 'string' || !ID.test(carousel) || childIds.includes(carousel))))
     throw new Error('The saved Instagram carousel preparation is invalid.');
+  if (single && progress != null && (typeof carousel !== 'string' || !ID.test(carousel)))
+    throw new Error('The saved Instagram post preparation is invalid.');
 
   const media = urls.map(url => mediaUrl(url, !!env.IG_API_BASE));
   const deadline = Date.now() + PROCESSING_LIMIT;
   let remaining = MAX_PREPARE_REQUESTS;
 
   function deferPreparation() {
-    const error = new Error('Instagram is still processing the hosted carousel.');
-    if (childIds.length === files.length)
-      error.progress = { childIds, ...(carousel && { carousel }) };
+    const error = new Error(single ? 'Instagram is still processing the hosted post.' : 'Instagram is still processing the hosted carousel.');
+    if (single) error.progress = { carousel };
+    else if (childIds.length === files.length) error.progress = { childIds, ...(carousel && { carousel }) };
     throw error;
   }
 
@@ -122,6 +125,22 @@ export async function prepare(env, job, urls) {
   const expected = normalizeCaption(caption);
   if (data.some(post => normalizeCaption(post?.caption) === expected))
     throw new Error('A recent Instagram post already has this caption. Check the feed before scheduling it again.');
+
+  if (single) {
+    const f = files[0];
+    if (!carousel) {
+      const params = f.video ? { media_type: 'REELS', video_url: media[0] } : { image_url: media[0], ...(f.alt && { alt_text: f.alt }) };
+      carousel = resultId(await call(account + '/media', { ...params, caption }, 'POST'));
+    }
+    for (;;) {
+      if (remaining < 1) { remaining = 0; deferPreparation(); }
+      const state = await status(call, carousel);
+      if (state === 'FINISHED' || state === 'PUBLISHED') return carousel;
+      if (state !== 'IN_PROGRESS') throw new Error('Instagram could not use this post container (' + state + ').');
+      if (remaining < 1 || Date.now() + POLL_INTERVAL >= deadline) deferPreparation();
+      await pause(POLL_INTERVAL);
+    }
+  }
 
   if (!progress) {
     for (const [i, file] of files.entries()) {

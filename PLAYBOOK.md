@@ -27,7 +27,7 @@ They're drafts for the queue, which posts the next one in line every two hours. 
 
 No series belongs to a weekday. The owner decided that on December 22, 2026. Take turns: `series` in the brief lists the ones that have rested longest first.
 
-Use 7 to 10 slides for a culture feature only when the reporting earns them.
+Most posts should be 2 to 4 slides; use 5 to 6 only when a reveal, timeline or comparison genuinely needs the beats, and 7 to 10 only for a culture feature or photo story where the reporting earns every slide. A one-beat idea belongs in a single image or a two-slide cover and punchline.
 
 Extra series waiting in Ideas: Caller ID (guess the player), Toll Free (contracts).
 
@@ -85,7 +85,7 @@ Choose the strongest of three possible hooks. Try the odd detail, a number with 
 
 ### Caption and tags
 
-One great line can carry a caption. Give longer thoughts room with a blank line between beats. Open with a standalone thought under 125 characters that adds something beyond the cover. A small observation, a fan's argument or a joke works. Verify any new fact. Try a punchline, an implication or a detail from the picture as the ending. Ask a question only when fans have a real choice. “Which would you rather watch again, Klay’s 37-point quarter or his 14 threes?” gives the reader a real choice. Cut “Thoughts?”, generic superlatives and filler. Use dates that will still make sense after the queue moves.
+One great line can carry a caption, especially for a deadpan joke or one strong image. Most other posts do better with two to six short lines and a concrete detail, consequence or observation rather than a recap; give longer thoughts room with a blank line between beats. Open with a standalone thought under 125 characters that adds something beyond the cover. A small observation, a fan's argument or a joke works. Verify any new fact. End on a punchline, an implication, a consequence or a detail from the picture. Most captions should end on a statement or a joke rather than a question; do not turn every post into a poll. Ask a question only when there is a specific, genuine choice worth arguing over, and avoid ending two posts in a row with one. An emoji is fine once when it sounds natural, never as a row. Cut “Thoughts?”, generic superlatives and filler. Use dates that will still make sense after the queue moves.
 
 Pick two to four useful tags, five at most. Start with the actual player, team, object or place, then add an event or niche. At most one broad tag. Use readable casing such as DeeBrown, ReebokPump and DunkContest. Check the team and era before adding either. Skip unrelated names, invented series tags and reach bait. Never pad the list. Keep tags in the hashtags field, separate from the caption. Jersey numbers like #32 belong in the prose.
 

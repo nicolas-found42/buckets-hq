@@ -6,6 +6,8 @@
 
 Start with an [idea](../README.md#refine-an-idea) when you have a lead to check. A writer turns it into a draft you can review in Studio. Regenerating creates a separate draft so you can compare versions.
 
+The draft follows the chosen genre. The writer gets a genre brief and rubric, compares distinct angles, decides whether the idea deserves a single image, a short post or a longer sequence, inspects real photographs or footage, and then receives a phone-size review of the actual export plus genre-specific feedback. That feedback can revise the writing, media, crop or slide order before saving. The public creative principles ship in `studio/creative-principles.mjs`; a local research folder can add further lessons without being required for a public checkout or tests. The older 100-question score remains as a diagnostic record, not a pass/fail gate.
+
 The **Generation** queue holds requests for drafts. The [posting queue](../README.md#the-queue) holds posts the owner has approved. Pausing one leaves the other running. A post with its own scheduled time can still go out while both queues are paused.
 
 ## Project files

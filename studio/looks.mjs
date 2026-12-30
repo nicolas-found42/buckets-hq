@@ -59,7 +59,7 @@ const kit = {
   page(d, c, inner, { inset = 64, on = '', foot = true } = {}) {
     const line = credit(d), wear = LOOKS[c.look].wear?.map(([file, blend, strength]) => `<i class="abs all" style="pointer-events:none;background:url('${esc(c.asset(`brand/textures/${file}.png`))}');mix-blend-mode:${blend};opacity:${strength}"></i>`).join('') || '', low = inset > 64 ? 58 : 40, high = inset > 64 ? 1200 : 1222;
     return `<div class="s look look-${c.look}${c.page === 1 ? ' first' : ''}" style="${vars(c.look, c.ink)}">${ROUGH}${inner}${foot ? `<div style="${on ? `color:${on}` : ''}">${line ? words(inset, high, 1080 - inset * 2, 50, line, 29, 20, { v: 'center', style: 'font-weight:600;line-height:1.05;' }) : ''}
-      <div class="nav" style="left:${inset}px;right:${inset}px;bottom:${low}px"><span>@${esc(c.handle)}</span><span style="flex:1"></span>${c.page ? `<span style="font-variant-numeric:tabular-nums">${c.page}/${c.total}</span>` : ''}${c.last ? '' : ARROW}</div></div>` : ''}${wear}</div>`;
+      <div class="nav" style="left:${inset}px;right:${inset}px;bottom:${low}px"><span>@${esc(c.handle)}</span></div></div>` : ''}${wear}</div>`;
   },
 };
 const drawn = Object.fromEntries(LOOK_NAMES.map(name => [name, LOOKS[name].draw(kit)]));
@@ -168,7 +168,9 @@ export function dataPhotoProblem(look, slides) {
 /** Looks for a post, best first. `recent` is the newest posts first, each with `look` and `ink`. `inks` lists every ink of the look, best first. */
 export function rankLooks({ pillar, slides = [], recent = [], ...rest }) {
   const text = story({ ...rest, slides }), fit = SUITS[pillar] || { best: [], good: LOOK_NAMES, never: [] }, quiet = solemn(text);
-  const worn = recent.filter(p => lookOf(p).look), last = worn[0], pictures = slides.filter(s => s.photo || s.cutout).length, seed = seedOf(text), vivid = pictures && shows({ pillar, slides, ...rest });
+  // Cues read the story words, subject and slide plan; they stay below the genre/default score so they add variety, not override fit.
+  const cueText = text;
+  const worn = recent.filter(p => lookOf(p).look), last = worn[0], pictures = slides.filter(s => s.photo || s.cutout).length, seed = seedOf(text), vivid = pictures && shows({ ...rest, pillar, title: cueText, slides: [] });
   const photographedData = dataPictures(slides);
   const suited = LOOK_NAMES.filter(l => (!photographedData || LOOKS[l].dataPhoto) && (quiet ? QUIET.includes(l) : !fit.never.includes(l)) && (quiet || !vivid || keepsColour(l, slides)));
   // Rest a look for five posts. Subjects that only suit a few looks may come back sooner, but never twice running.
@@ -176,7 +178,7 @@ export function rankLooks({ pillar, slides = [], recent = [], ...rest }) {
   return open.map(look => {
     let score = fit.best.includes(look) ? 5 : fit.good.includes(look) ? 3 : 1; const why = [];
     if (fit.best.includes(look)) why.push('a natural fit for this kind of post');
-    const cue = CUES.find(([l, r]) => l === look && r.test(text.replace(OTHER, ''))); if (cue) { score += 3; why.push(cue[2]); }
+    const cue = CUES.find(([l, r]) => l === look && r.test(cueText.replace(OTHER, ''))); if (cue) { score += 2.5; why.push(cue[2]); }
     const used = worn.slice(0, 12).filter(p => p.look === look).length; score -= used * 2; if (!used && worn.length) why.push('not used in the last twelve posts');
     if (quiet && look === 'gallery') { score += 2; why.push('quiet enough for a hard subject'); }
     if (slides.length && !pictures && ['bout', 'blueprint', 'board', 'program'].includes(look)) { score += 1; why.push('strong without a photo'); }

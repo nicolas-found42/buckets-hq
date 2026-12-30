@@ -13,6 +13,17 @@ test('sends the version that was looked at, once, with every word of the slide d
   assert.deepEqual(ig.sent.filter(c => c.alt).map(c => c.alt).sort(), ['29 assists.', 'Done.']);
   await assert.rejects(go(done), /already on Instagram/); assert.equal(ig.published.length, 1);
 });
+test('a single-slide post publishes as its own container instead of a carousel', async () => {
+  const x = await draft({ slides: [{ type: 'cover', headline: 'One slide is enough', photo: 'photos/fixture.png' }] });
+  assert.equal(x.export.files.length, 1);
+  const done = await go(x);
+  assert.equal(done.status, 'posted');
+  assert.equal(ig.published.length, 1);
+  assert.equal(ig.sent.length, 1);
+  assert.ok(!ig.sent[0].children);
+  assert.equal(ig.uploads, 1);
+  await assert.rejects(go(done), /already on Instagram/);
+});
 test('refuses anything other than what was looked at', async () => {
   const x = await draft(); await updatePost(x.id, { caption: 'Changed in another window' }); await assert.rejects(go(x), /changed since you looked/);
   const y = await draft(); await editPost(y.id, p => { p.slides[0].headline = 'New words, old picture'; }); const now = await readPost(y.id); assert.match(checkPost(now).problems.join(), /don't show the latest slides/); await assert.rejects(go(now), /latest slides/);
