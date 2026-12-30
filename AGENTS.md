@@ -32,6 +32,8 @@ Keep all editorial work and credentials local. Never force-add ignored files. Gi
 
 ## Post file
 
+Give each still slide a distinct, relevant photo, including the cover and ending. Verify the date and opponents for game photos. If no game photo exists, look for the player and label archive photos clearly. Show the actual subject of a joke. Document any exception after checking multiple sources. A clip can stand on its own. Inspect every export for visible media, crop and credit.
+
 A post ID is `<date>_<slug>`. See [project files](docs/README.md#project-files) for the layout. Use an existing draft as a schema example. `look` and `ink` name a design in [studio/looks.mjs](studio/looks.mjs). Posts without `look` keep their original design, so never add one to an approved, queued or posted post. Match `pillar` and `format` to `PILLARS`, and slide fields to `TEMPLATES` in [studio/templates.mjs](studio/templates.mjs). The `no` field is the series number. Sources have `label` and `url`. Hashtags omit `#`. A clip slide without `file` stays out of exports. Put the description in `wanted` and search terms in `find`.
 
 ## Code

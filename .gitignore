@@ -25,6 +25,7 @@
 
 # Personal work, credentials, caches and private deployments
 config.json
+/brand/meta-app/
 cloud/*.jsonc
 !cloud/*.example.jsonc
 data/

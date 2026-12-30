@@ -8,6 +8,13 @@ HERE="${0:A:h}"; ROOT="${HERE:h}"
 HASH="$(cd "$HERE" && cat *.swift build.sh AppIcon.icns menubar*.png | shasum | cut -c1-16)"
 [[ "${1:-}" == --hash ]] && { echo "$HASH"; exit 0; }
 DEST="${1:-/Applications/Buckets HQ.app}"
+# Keep an existing HQ installation's identity when rebuilding from a fresh checkout.
+BUNDLE_ID=com.example.bucketshq
+PREVIOUS="$DEST/Contents/Info.plist"
+if [[ -f "$PREVIOUS" && "$(plutil -extract CFBundleExecutable raw "$PREVIOUS" 2>/dev/null)" == BucketsHQ ]]; then
+  BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$PREVIOUS")"
+  [[ "$BUNDLE_ID" =~ '^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$' ]] || { echo "Invalid existing app identifier." >&2; exit 1; }
+fi
 command -v swiftc >/dev/null || { echo "Xcode's command line tools are missing. In Terminal, run: xcode-select --install"; exit 1; }
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 NEW="$WORK/Buckets HQ.app"; mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources"
@@ -20,7 +27,6 @@ cat > "$PLIST" <<'P'
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>BucketsHQ</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleIdentifier</key><string>com.example.bucketshq</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Buckets HQ</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -32,9 +38,10 @@ cat > "$PLIST" <<'P'
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 P
+plutil -insert CFBundleIdentifier -string "$BUNDLE_ID" "$PLIST"
 plutil -insert HQFolder -string "$ROOT" "$PLIST"; plutil -insert HQSource -string "$HASH" "$PLIST"
 # Signed for this Mac only. The fixed identifier keeps the folder permission when the app rebuilds itself.
-codesign --force --sign - --requirements '=designated => identifier "com.example.bucketshq"' "$NEW"
+codesign --force --sign - --requirements "=designated => identifier \"$BUNDLE_ID\"" "$NEW"
 # The old one steps aside only when the new one is complete.
 OLD="$WORK/old.app"; [[ -e "$DEST" ]] && mv "$DEST" "$OLD"
 if ! mv "$NEW" "$DEST"; then [[ -e "$OLD" ]] && mv "$OLD" "$DEST"; exit 1; fi

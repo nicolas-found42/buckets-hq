@@ -143,6 +143,11 @@ test('Codex receives structured guidance without raw reference captions', async 
   assert.match(text, /Requested genre: News/);
   assert.match(text, /Theme: Sneakers/);
   assert.match(text, /Media: Photos and clips/);
+  assert.match(text, /distinct photo on every still slide, including still covers and finales/);
+  assert.match(text, /attached clip is a complete slide and needs no additional photo/);
+  assert.match(text, /photo from that exact game/);
+  assert.match(text, /Only omit a photo when none exists for the game, player or subject/);
+  assert.match(text, /Check every export for visible media and credit/);
   assert.match(text, /Preferred series: The 411/);
   assert.match(text, /Reader need: update/);
   assert.match(text, /Specific detail/);
