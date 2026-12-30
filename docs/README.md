@@ -21,7 +21,7 @@ These files belong to your installation. Keep a private backup of them alongside
 | `photos/cut/` | People and objects cut out of a photo, used by slides with `cutout` |
 | `photos/plates/` | Inked prints of photos. Git ignores them and an export makes them again |
 | `research/*.md` | Research notes |
-| [config.json](../config.json) | Account handle, time zone, port and daily mix |
+| `config.json` ([example](../config.example.json)) | Account handle, time zone, port and daily mix |
 
 ## Local database
 
