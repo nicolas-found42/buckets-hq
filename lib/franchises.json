@@ -1,0 +1,891 @@
+{
+  "version": 1,
+  "description": "Canonical NBA/BAA/ABA franchise identity, relocation, rename, and split registry reconciling NBA.com, DuckDB NBA Warehouse, Basketball-Reference, and ESPN API.",
+  "franchises": [
+    {
+      "id": "atlanta-hawks",
+      "teamId": 1610612737,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Atlanta Hawks",
+      "nbaAbbr": "ATL",
+      "dbAbbr": "ATL",
+      "espnAbbr": "ATL",
+      "espnTeamId": "1",
+      "brefFranchise": "ATL",
+      "shortAliases": ["hawks"],
+      "eras": [
+        { "name": "Tri-Cities Blackhawks", "from": 1949, "to": 1951, "bref": "TRI", "dbName": "Tri-Cities Blackhawks", "dbAbbr": "TRI" },
+        { "name": "Milwaukee Hawks", "from": 1951, "to": 1955, "bref": "MLH", "dbName": "Milwaukee Hawks", "dbAbbr": "MIL" },
+        { "name": "St. Louis Hawks", "from": 1955, "to": 1968, "bref": "STL", "dbName": "St. Louis Hawks", "dbAbbr": "STL", "aliases": ["Saint Louis Hawks"] },
+        { "name": "Atlanta Hawks", "from": 1968, "to": null, "bref": "ATL", "dbName": "Atlanta Hawks", "dbAbbr": "ATL" }
+      ],
+      "notes": "Relocated Tri-Cities (1949-51) -> Milwaukee (1951-55) -> St. Louis (1955-68, 1958 NBA champions) -> Atlanta (1968-present). Distinct from the defunct 1949-50 Waterloo Hawks (WAT)."
+    },
+    {
+      "id": "boston-celtics",
+      "teamId": 1610612738,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Boston Celtics",
+      "nbaAbbr": "BOS",
+      "dbAbbr": "BOS",
+      "espnAbbr": "BOS",
+      "espnTeamId": "2",
+      "brefFranchise": "BOS",
+      "shortAliases": ["celtics", "cs"],
+      "eras": [
+        { "name": "Boston Celtics", "from": 1946, "to": null, "bref": "BOS", "dbName": "Boston Celtics", "dbAbbr": "BOS" }
+      ],
+      "notes": "Charter BAA/NBA franchise (1946-present); never relocated or renamed."
+    },
+    {
+      "id": "brooklyn-nets",
+      "teamId": 1610612751,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Brooklyn Nets",
+      "nbaAbbr": "BKN",
+      "dbAbbr": "BKN",
+      "espnAbbr": "BKN",
+      "espnTeamId": "17",
+      "brefFranchise": "NJN",
+      "shortAliases": ["nets"],
+      "eras": [
+        { "name": "New Jersey Americans", "from": 1967, "to": 1968, "bref": "NJA", "league": "ABA" },
+        { "name": "New York Nets", "from": 1968, "to": 1976, "bref": "NYA", "league": "ABA", "aliases": ["ABA New York Nets"] },
+        { "name": "New York Nets", "from": 1976, "to": 1977, "bref": "NYN", "league": "NBA", "dbName": "New York Nets", "dbAbbr": "NYK" },
+        { "name": "New Jersey Nets", "from": 1977, "to": 2012, "bref": "NJN", "league": "NBA", "dbName": "New Jersey Nets", "dbAbbr": "NJ", "espnAbbr": "NJ" },
+        { "name": "Brooklyn Nets", "from": 2012, "to": null, "bref": "BRK", "league": "NBA", "dbName": "Brooklyn Nets", "dbAbbr": "BKN", "espnAbbr": "BKN" }
+      ],
+      "notes": "ABA/NBA merger franchise (1976). BRef uses NYN (1976-77), NJN (1977-2012), and BRK (2012-present), whereas NBA.com/ESPN/DuckDB use BKN. Note DuckDB game_team_labels stores 'NYK' as season_abbreviation for the 1976-77 New York Nets—always use BRef code NYN or team_id 1610612751 to separate them from the Knicks."
+    },
+    {
+      "id": "charlotte-hornets",
+      "teamId": 1610612766,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Charlotte Hornets",
+      "nbaAbbr": "CHA",
+      "dbAbbr": "CHA",
+      "espnAbbr": "CHA",
+      "espnTeamId": "30",
+      "brefFranchise": "CHA",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Charlotte Hornets", "from": 1988, "to": 2002, "bref": "CHH", "dbName": "Charlotte Hornets", "dbAbbr": "CHA", "espnAbbr": "CHA", "espnTeamId": "3", "aliases": ["original Charlotte Hornets"] },
+        { "name": "Charlotte Bobcats", "from": 2004, "to": 2014, "bref": "CHA", "dbName": "Charlotte Bobcats", "dbAbbr": "CHA", "espnAbbr": "CHA", "espnTeamId": "30", "aliases": ["Bobcats"] },
+        { "name": "Charlotte Hornets", "from": 2014, "to": null, "bref": "CHO", "dbName": "Charlotte Hornets", "dbAbbr": "CHA", "espnAbbr": "CHA", "espnTeamId": "30" }
+      ],
+      "notes": "2014 NBA history transfer: Charlotte (team_id 1610612766) owns 1988-2002 Charlotte Hornets (BRef CHH), 2004-2014 Charlotte Bobcats (BRef CHA), and 2014-present Charlotte Hornets (BRef CHO). It does NOT own 2002-2013 New Orleans/Oklahoma City Hornets (NOH/NOK, which belong to New Orleans Pelicans team_id 1610612740). ESPN API quirk: pre-2002 Charlotte Hornets games carry ESPN team id '3' (Pelicans' ID) with abbr 'CHA'."
+    },
+    {
+      "id": "chicago-bulls",
+      "teamId": 1610612741,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Chicago Bulls",
+      "nbaAbbr": "CHI",
+      "dbAbbr": "CHI",
+      "espnAbbr": "CHI",
+      "espnTeamId": "4",
+      "brefFranchise": "CHI",
+      "shortAliases": ["bulls"],
+      "eras": [
+        { "name": "Chicago Bulls", "from": 1966, "to": null, "bref": "CHI", "dbName": "Chicago Bulls", "dbAbbr": "CHI" }
+      ],
+      "notes": "Expansion franchise (1966-present). Distinct from defunct Chicago Stags (1946-50, CHS) and Chicago Packers/Zephyrs (1961-63, CHP/CHZ, now Washington Wizards)."
+    },
+    {
+      "id": "cleveland-cavaliers",
+      "teamId": 1610612739,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Cleveland Cavaliers",
+      "nbaAbbr": "CLE",
+      "dbAbbr": "CLE",
+      "espnAbbr": "CLE",
+      "espnTeamId": "5",
+      "brefFranchise": "CLE",
+      "shortAliases": ["cavaliers", "cavs"],
+      "eras": [
+        { "name": "Cleveland Cavaliers", "from": 1970, "to": null, "bref": "CLE", "dbName": "Cleveland Cavaliers", "dbAbbr": "CLE" }
+      ],
+      "notes": "Expansion franchise (1970-present). Distinct from defunct 1946-47 BAA Cleveland Rebels (CLR)."
+    },
+    {
+      "id": "dallas-mavericks",
+      "teamId": 1610612742,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Dallas Mavericks",
+      "nbaAbbr": "DAL",
+      "dbAbbr": "DAL",
+      "espnAbbr": "DAL",
+      "espnTeamId": "6",
+      "brefFranchise": "DAL",
+      "shortAliases": ["mavericks", "mavs"],
+      "eras": [
+        { "name": "Dallas Mavericks", "from": 1980, "to": null, "bref": "DAL", "dbName": "Dallas Mavericks", "dbAbbr": "DAL" }
+      ],
+      "notes": "Expansion franchise (1980-present); never relocated or renamed."
+    },
+    {
+      "id": "denver-nuggets",
+      "teamId": 1610612743,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Denver Nuggets",
+      "nbaAbbr": "DEN",
+      "dbAbbr": "DEN",
+      "espnAbbr": "DEN",
+      "espnTeamId": "7",
+      "brefFranchise": "DEN",
+      "shortAliases": ["nuggets"],
+      "eras": [
+        { "name": "Denver Rockets", "from": 1967, "to": 1974, "bref": "DNR", "league": "ABA" },
+        { "name": "Denver Nuggets", "from": 1974, "to": 1976, "bref": "DNA", "league": "ABA", "aliases": ["ABA Denver Nuggets"] },
+        { "name": "Denver Nuggets", "from": 1976, "to": null, "bref": "DEN", "league": "NBA", "dbName": "Denver Nuggets", "dbAbbr": "DEN" }
+      ],
+      "notes": "ABA/NBA merger franchise (Denver Rockets 1967-74 -> Nuggets 1974-present, team_id 1610612743). Unrelated to the defunct 1949-50 NBA Denver Nuggets (team_id 1610610027, BRef DNN)."
+    },
+    {
+      "id": "detroit-pistons",
+      "teamId": 1610612765,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Detroit Pistons",
+      "nbaAbbr": "DET",
+      "dbAbbr": "DET",
+      "espnAbbr": "DET",
+      "espnTeamId": "8",
+      "brefFranchise": "DET",
+      "shortAliases": ["pistons"],
+      "eras": [
+        { "name": "Fort Wayne Pistons", "from": 1948, "to": 1957, "bref": "FTW", "dbName": "Ft. Wayne Zollner Pistons", "dbAbbr": "FWZ", "aliases": ["Ft. Wayne Pistons", "Ft. Wayne Zollner Pistons", "Fort Wayne Zollner Pistons"] },
+        { "name": "Detroit Pistons", "from": 1957, "to": null, "bref": "DET", "dbName": "Detroit Pistons", "dbAbbr": "DET" }
+      ],
+      "notes": "Joined BAA/NBA as Fort Wayne Pistons (1948-57; DuckDB stores 'Ft. Wayne Zollner Pistons' / FWZ, BRef uses FTW), relocated to Detroit in 1957."
+    },
+    {
+      "id": "golden-state-warriors",
+      "teamId": 1610612744,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Golden State Warriors",
+      "nbaAbbr": "GSW",
+      "dbAbbr": "GSW",
+      "espnAbbr": "GS",
+      "espnTeamId": "9",
+      "brefFranchise": "GSW",
+      "shortAliases": ["warriors", "dubs"],
+      "eras": [
+        { "name": "Philadelphia Warriors", "from": 1946, "to": 1962, "bref": "PHW", "dbName": "Philadelphia Warriors", "dbAbbr": "PHI" },
+        { "name": "San Francisco Warriors", "from": 1962, "to": 1971, "bref": "SFW", "dbName": "San Francisco Warriors", "dbAbbr": "SF" },
+        { "name": "Golden State Warriors", "from": 1971, "to": null, "bref": "GSW", "dbName": "Golden State Warriors", "dbAbbr": "GSW", "espnAbbr": "GS" }
+      ],
+      "notes": "Relocated Philadelphia (1946-62, BRef PHW; DuckDB season_abbreviation 'PHI') -> San Francisco (1962-71, BRef SFW) -> Golden State (1971-present, BRef/NBA GSW, ESPN GS). Wilt's 100-point game (1962-03-02) was for the Philadelphia Warriors (PHW), not the 76ers."
+    },
+    {
+      "id": "houston-rockets",
+      "teamId": 1610612745,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Houston Rockets",
+      "nbaAbbr": "HOU",
+      "dbAbbr": "HOU",
+      "espnAbbr": "HOU",
+      "espnTeamId": "10",
+      "brefFranchise": "HOU",
+      "shortAliases": ["rockets"],
+      "eras": [
+        { "name": "San Diego Rockets", "from": 1967, "to": 1971, "bref": "SDR", "dbName": "San Diego Rockets", "dbAbbr": "SD" },
+        { "name": "Houston Rockets", "from": 1971, "to": null, "bref": "HOU", "dbName": "Houston Rockets", "dbAbbr": "HOU" }
+      ],
+      "notes": "Expansion San Diego Rockets (1967-71, BRef SDR, DuckDB SD) relocated to Houston in 1971."
+    },
+    {
+      "id": "indiana-pacers",
+      "teamId": 1610612754,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Indiana Pacers",
+      "nbaAbbr": "IND",
+      "dbAbbr": "IND",
+      "espnAbbr": "IND",
+      "espnTeamId": "11",
+      "brefFranchise": "IND",
+      "shortAliases": ["pacers"],
+      "eras": [
+        { "name": "Indiana Pacers", "from": 1967, "to": 1976, "bref": "INA", "league": "ABA", "aliases": ["ABA Indiana Pacers"] },
+        { "name": "Indiana Pacers", "from": 1976, "to": null, "bref": "IND", "league": "NBA", "dbName": "Indiana Pacers", "dbAbbr": "IND" }
+      ],
+      "notes": "ABA/NBA merger franchise (ABA 1967-76 with 3 ABA titles; NBA 1976-present). Distinct from defunct Indianapolis Jets (1948-49) and Olympians (1949-53)."
+    },
+    {
+      "id": "los-angeles-clippers",
+      "teamId": 1610612746,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Los Angeles Clippers",
+      "nbaAbbr": "LAC",
+      "dbAbbr": "LAC",
+      "espnAbbr": "LAC",
+      "espnTeamId": "12",
+      "brefFranchise": "LAC",
+      "shortAliases": ["clippers", "la clippers"],
+      "eras": [
+        { "name": "Buffalo Braves", "from": 1970, "to": 1978, "bref": "BUF", "dbName": "Buffalo Braves", "dbAbbr": "BUF", "aliases": ["Braves"] },
+        { "name": "San Diego Clippers", "from": 1978, "to": 1984, "bref": "SDC", "dbName": "San Diego Clippers", "dbAbbr": "SDC" },
+        { "name": "Los Angeles Clippers", "from": 1984, "to": null, "bref": "LAC", "dbName": "Los Angeles Clippers", "dbAbbr": "LAC", "aliases": ["LA Clippers"] }
+      ],
+      "notes": "Buffalo Braves (1970-78, BUF) -> San Diego Clippers (1978-84, SDC) -> Los Angeles Clippers (1984-present, LAC)."
+    },
+    {
+      "id": "los-angeles-lakers",
+      "teamId": 1610612747,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Los Angeles Lakers",
+      "nbaAbbr": "LAL",
+      "dbAbbr": "LAL",
+      "espnAbbr": "LAL",
+      "espnTeamId": "13",
+      "brefFranchise": "LAL",
+      "shortAliases": ["lakers", "la lakers"],
+      "eras": [
+        { "name": "Minneapolis Lakers", "from": 1948, "to": 1960, "bref": "MNL", "dbName": "Minneapolis Lakers", "dbAbbr": "LAL" },
+        { "name": "Los Angeles Lakers", "from": 1960, "to": null, "bref": "LAL", "dbName": "Los Angeles Lakers", "dbAbbr": "LAL", "aliases": ["LA Lakers"] }
+      ],
+      "notes": "Minneapolis Lakers (1948-60, BRef MNL, 5 NBA titles) relocated to Los Angeles in 1960 (LAL). Championship totals combine Minneapolis + LA."
+    },
+    {
+      "id": "memphis-grizzlies",
+      "teamId": 1610612763,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Memphis Grizzlies",
+      "nbaAbbr": "MEM",
+      "dbAbbr": "MEM",
+      "espnAbbr": "MEM",
+      "espnTeamId": "29",
+      "brefFranchise": "MEM",
+      "shortAliases": ["grizzlies", "grizz"],
+      "eras": [
+        { "name": "Vancouver Grizzlies", "from": 1995, "to": 2001, "bref": "VAN", "dbName": "Vancouver Grizzlies", "dbAbbr": "VAN", "espnAbbr": "VAN" },
+        { "name": "Memphis Grizzlies", "from": 2001, "to": null, "bref": "MEM", "dbName": "Memphis Grizzlies", "dbAbbr": "MEM", "espnAbbr": "MEM" }
+      ],
+      "notes": "Expansion Vancouver Grizzlies (1995-2001, VAN) relocated to Memphis in 2001 (MEM)."
+    },
+    {
+      "id": "miami-heat",
+      "teamId": 1610612748,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Miami Heat",
+      "nbaAbbr": "MIA",
+      "dbAbbr": "MIA",
+      "espnAbbr": "MIA",
+      "espnTeamId": "14",
+      "brefFranchise": "MIA",
+      "shortAliases": ["heat"],
+      "eras": [
+        { "name": "Miami Heat", "from": 1988, "to": null, "bref": "MIA", "dbName": "Miami Heat", "dbAbbr": "MIA" }
+      ],
+      "notes": "Expansion franchise (1988-present); never relocated or renamed."
+    },
+    {
+      "id": "milwaukee-bucks",
+      "teamId": 1610612749,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Milwaukee Bucks",
+      "nbaAbbr": "MIL",
+      "dbAbbr": "MIL",
+      "espnAbbr": "MIL",
+      "espnTeamId": "15",
+      "brefFranchise": "MIL",
+      "shortAliases": ["bucks"],
+      "eras": [
+        { "name": "Milwaukee Bucks", "from": 1968, "to": null, "bref": "MIL", "dbName": "Milwaukee Bucks", "dbAbbr": "MIL" }
+      ],
+      "notes": "Expansion franchise (1968-present). Note 1951-55 Milwaukee Hawks (MLH, now Atlanta Hawks) used abbr MIL in early DuckDB game_team_labels."
+    },
+    {
+      "id": "minnesota-timberwolves",
+      "teamId": 1610612750,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Minnesota Timberwolves",
+      "nbaAbbr": "MIN",
+      "dbAbbr": "MIN",
+      "espnAbbr": "MIN",
+      "espnTeamId": "16",
+      "brefFranchise": "MIN",
+      "shortAliases": ["timberwolves", "wolves", "t-wolves"],
+      "eras": [
+        { "name": "Minnesota Timberwolves", "from": 1989, "to": null, "bref": "MIN", "dbName": "Minnesota Timberwolves", "dbAbbr": "MIN" }
+      ],
+      "notes": "Expansion franchise (1989-present); never relocated or renamed."
+    },
+    {
+      "id": "new-orleans-pelicans",
+      "teamId": 1610612740,
+      "league": "NBA",
+      "active": true,
+      "currentName": "New Orleans Pelicans",
+      "nbaAbbr": "NOP",
+      "dbAbbr": "NOP",
+      "espnAbbr": "NO",
+      "espnTeamId": "3",
+      "brefFranchise": "NOH",
+      "shortAliases": ["pelicans", "pels"],
+      "eras": [
+        { "name": "New Orleans Hornets", "from": 2002, "to": 2005, "bref": "NOH", "dbName": "New Orleans Hornets", "dbAbbr": "NOH", "espnAbbr": "NO", "espnTeamId": "3" },
+        { "name": "Oklahoma City Hornets", "from": 2005, "to": 2007, "bref": "NOK", "dbName": "Oklahoma City Hornets", "dbAbbr": "NOK", "espnAbbr": "NO", "espnTeamId": "3", "aliases": ["New Orleans/Oklahoma City Hornets", "NO/Oklahoma City Hornets", "OKC Hornets"] },
+        { "name": "New Orleans Hornets", "from": 2007, "to": 2013, "bref": "NOH", "dbName": "New Orleans Hornets", "dbAbbr": "NOH", "espnAbbr": "NO", "espnTeamId": "3" },
+        { "name": "New Orleans Pelicans", "from": 2013, "to": null, "bref": "NOP", "dbName": "New Orleans Pelicans", "dbAbbr": "NOP", "espnAbbr": "NO", "espnTeamId": "3" }
+      ],
+      "notes": "2014 NBA history transfer: New Orleans (team_id 1610612740, ESPN id '3' / abbr 'NO', BRef franchise 'NOH') owns 2002-05 & 2007-13 New Orleans Hornets (NOH), 2005-07 Hurricane Katrina New Orleans/Oklahoma City Hornets (NOK; DuckDB 'Oklahoma City Hornets'), and 2013-present Pelicans (NOP). It does NOT own 1988-2002 Charlotte Hornets (CHH, returned to Charlotte team_id 1610612766) or 1974-79 New Orleans Jazz (NOJ, Utah Jazz)."
+    },
+    {
+      "id": "new-york-knicks",
+      "teamId": 1610612752,
+      "league": "NBA",
+      "active": true,
+      "currentName": "New York Knicks",
+      "nbaAbbr": "NYK",
+      "dbAbbr": "NYK",
+      "espnAbbr": "NY",
+      "espnTeamId": "18",
+      "brefFranchise": "NYK",
+      "shortAliases": ["knicks", "knickerbockers"],
+      "eras": [
+        { "name": "New York Knicks", "from": 1946, "to": null, "bref": "NYK", "dbName": "New York Knicks", "dbAbbr": "NYK", "espnAbbr": "NY", "aliases": ["New York Knickerbockers"] }
+      ],
+      "notes": "Charter BAA/NBA franchise (1946-present). ESPN uses 'NY'; NBA/BRef/DuckDB use 'NYK'."
+    },
+    {
+      "id": "oklahoma-city-thunder",
+      "teamId": 1610612760,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Oklahoma City Thunder",
+      "nbaAbbr": "OKC",
+      "dbAbbr": "OKC",
+      "espnAbbr": "OKC",
+      "espnTeamId": "25",
+      "brefFranchise": "OKC",
+      "shortAliases": ["thunder", "okc"],
+      "eras": [
+        { "name": "Seattle SuperSonics", "from": 1967, "to": 2008, "bref": "SEA", "dbName": "Seattle SuperSonics", "dbAbbr": "SEA", "espnAbbr": "SEA", "aliases": ["SuperSonics", "Sonics"] },
+        { "name": "Oklahoma City Thunder", "from": 2008, "to": null, "bref": "OKC", "dbName": "Oklahoma City Thunder", "dbAbbr": "OKC", "espnAbbr": "OKC" }
+      ],
+      "notes": "NBA.com, Basketball-Reference, ESPN, and DuckDB share team_id 1610612760 across Seattle SuperSonics (1967-2008, SEA) and Oklahoma City Thunder (2008-present, OKC), but under the 2008 settlement OKC does not display Seattle's 1979 banner or retire Sonics jerseys and Seattle retains rights to the SuperSonics name/colors/shared history upon expansion. Do not confuse with the 2005-07 Oklahoma City Hornets (NOK, Pelicans lineage)."
+    },
+    {
+      "id": "orlando-magic",
+      "teamId": 1610612753,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Orlando Magic",
+      "nbaAbbr": "ORL",
+      "dbAbbr": "ORL",
+      "espnAbbr": "ORL",
+      "espnTeamId": "19",
+      "brefFranchise": "ORL",
+      "shortAliases": ["magic"],
+      "eras": [
+        { "name": "Orlando Magic", "from": 1989, "to": null, "bref": "ORL", "dbName": "Orlando Magic", "dbAbbr": "ORL" }
+      ],
+      "notes": "Expansion franchise (1989-present). Avoid confusing bare 'Magic' with player Magic Johnson."
+    },
+    {
+      "id": "philadelphia-76ers",
+      "teamId": 1610612755,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Philadelphia 76ers",
+      "nbaAbbr": "PHI",
+      "dbAbbr": "PHI",
+      "espnAbbr": "PHI",
+      "espnTeamId": "20",
+      "brefFranchise": "PHI",
+      "shortAliases": ["76ers", "sixers"],
+      "eras": [
+        { "name": "Syracuse Nationals", "from": 1949, "to": 1963, "bref": "SYR", "dbName": "Syracuse Nationals", "dbAbbr": "SYR", "aliases": ["Syracuse Nats"] },
+        { "name": "Philadelphia 76ers", "from": 1963, "to": null, "bref": "PHI", "dbName": "Philadelphia 76ers", "dbAbbr": "PHI" }
+      ],
+      "notes": "Syracuse Nationals (1949-63, BRef SYR, 1955 NBA champions) relocated to Philadelphia in 1963 as the 76ers (replacing the Philadelphia Warriors who moved to San Francisco in 1962). DuckDB game_team_labels has NULL labels for 1949-62 SYR games—use BRef source_key 'SYR' so they display as Syracuse Nationals."
+    },
+    {
+      "id": "phoenix-suns",
+      "teamId": 1610612756,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Phoenix Suns",
+      "nbaAbbr": "PHX",
+      "dbAbbr": "PHX",
+      "espnAbbr": "PHX",
+      "espnTeamId": "21",
+      "brefFranchise": "PHO",
+      "shortAliases": ["suns"],
+      "eras": [
+        { "name": "Phoenix Suns", "from": 1968, "to": null, "bref": "PHO", "dbName": "Phoenix Suns", "dbAbbr": "PHX", "espnAbbr": "PHX" }
+      ],
+      "notes": "Expansion franchise (1968-present). BRef uses 'PHO' while NBA.com, ESPN, and DuckDB use 'PHX'."
+    },
+    {
+      "id": "portland-trail-blazers",
+      "teamId": 1610612757,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Portland Trail Blazers",
+      "nbaAbbr": "POR",
+      "dbAbbr": "POR",
+      "espnAbbr": "POR",
+      "espnTeamId": "22",
+      "brefFranchise": "POR",
+      "shortAliases": ["trail blazers", "blazers"],
+      "eras": [
+        { "name": "Portland Trail Blazers", "from": 1970, "to": null, "bref": "POR", "dbName": "Portland Trail Blazers", "dbAbbr": "POR" }
+      ],
+      "notes": "Expansion franchise (1970-present); never relocated or renamed."
+    },
+    {
+      "id": "sacramento-kings",
+      "teamId": 1610612758,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Sacramento Kings",
+      "nbaAbbr": "SAC",
+      "dbAbbr": "SAC",
+      "espnAbbr": "SAC",
+      "espnTeamId": "23",
+      "brefFranchise": "SAC",
+      "shortAliases": ["kings"],
+      "eras": [
+        { "name": "Rochester Royals", "from": 1948, "to": 1957, "bref": "ROC", "dbName": "Rochester Royals", "dbAbbr": "ROC" },
+        { "name": "Cincinnati Royals", "from": 1957, "to": 1972, "bref": "CIN", "dbName": "Cincinnati Royals", "dbAbbr": "CIN", "aliases": ["Royals"] },
+        { "name": "Kansas City-Omaha Kings", "from": 1972, "to": 1975, "bref": "KCO", "dbName": "Kansas City-Omaha Kings", "dbAbbr": "KCO" },
+        { "name": "Kansas City Kings", "from": 1975, "to": 1985, "bref": "KCK", "dbName": "Kansas City Kings", "dbAbbr": "KC" },
+        { "name": "Sacramento Kings", "from": 1985, "to": null, "bref": "SAC", "dbName": "Sacramento Kings", "dbAbbr": "SAC" }
+      ],
+      "notes": "Rochester Royals (1948-57, ROC, 1951 NBA champions) -> Cincinnati Royals (1957-72, CIN) -> Kansas City-Omaha Kings (1972-75, KCO) -> Kansas City Kings (1975-85, KCK/KC) -> Sacramento Kings (1985-present, SAC)."
+    },
+    {
+      "id": "san-antonio-spurs",
+      "teamId": 1610612759,
+      "league": "NBA",
+      "active": true,
+      "currentName": "San Antonio Spurs",
+      "nbaAbbr": "SAS",
+      "dbAbbr": "SAN",
+      "espnAbbr": "SA",
+      "espnTeamId": "24",
+      "brefFranchise": "SAS",
+      "shortAliases": ["spurs"],
+      "eras": [
+        { "name": "Dallas Chaparrals", "from": 1967, "to": 1973, "bref": "DLC", "league": "ABA", "aliases": ["Texas Chaparrals"] },
+        { "name": "San Antonio Spurs", "from": 1973, "to": 1976, "bref": "SAA", "league": "ABA", "aliases": ["ABA San Antonio Spurs"] },
+        { "name": "San Antonio Spurs", "from": 1976, "to": null, "bref": "SAS", "league": "NBA", "dbName": "San Antonio Spurs", "dbAbbr": "SAN", "espnAbbr": "SA" }
+      ],
+      "notes": "ABA Dallas/Texas Chaparrals (1967-73) -> San Antonio Spurs (ABA 1973-76, NBA 1976-present). Abbreviation differs across systems: BRef/NBA 'SAS', DuckDB 'SAN', ESPN 'SA'."
+    },
+    {
+      "id": "toronto-raptors",
+      "teamId": 1610612761,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Toronto Raptors",
+      "nbaAbbr": "TOR",
+      "dbAbbr": "TOR",
+      "espnAbbr": "TOR",
+      "espnTeamId": "28",
+      "brefFranchise": "TOR",
+      "shortAliases": ["raptors", "raps"],
+      "eras": [
+        { "name": "Toronto Raptors", "from": 1995, "to": null, "bref": "TOR", "dbName": "Toronto Raptors", "dbAbbr": "TOR" }
+      ],
+      "notes": "Expansion franchise (1995-present). Distinct from defunct 1946-47 BAA Toronto Huskies (TRH)."
+    },
+    {
+      "id": "utah-jazz",
+      "teamId": 1610612762,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Utah Jazz",
+      "nbaAbbr": "UTA",
+      "dbAbbr": "UTA",
+      "espnAbbr": "UTAH",
+      "espnTeamId": "26",
+      "brefFranchise": "UTA",
+      "shortAliases": ["jazz"],
+      "eras": [
+        { "name": "New Orleans Jazz", "from": 1974, "to": 1979, "bref": "NOJ", "dbName": "New Orleans Jazz", "dbAbbr": "NEO" },
+        { "name": "Utah Jazz", "from": 1979, "to": null, "bref": "UTA", "dbName": "Utah Jazz", "dbAbbr": "UTA", "espnAbbr": "UTAH" }
+      ],
+      "notes": "Expansion New Orleans Jazz (1974-79, BRef NOJ, DuckDB NEO—Pistol Pete era) relocated to Salt Lake City in 1979 (NBA/BRef/DuckDB UTA, ESPN UTAH). Unrelated to New Orleans Hornets/Pelicans."
+    },
+    {
+      "id": "washington-wizards",
+      "teamId": 1610612764,
+      "league": "NBA",
+      "active": true,
+      "currentName": "Washington Wizards",
+      "nbaAbbr": "WAS",
+      "dbAbbr": "WAS",
+      "espnAbbr": "WSH",
+      "espnTeamId": "27",
+      "brefFranchise": "WAS",
+      "shortAliases": ["wizards"],
+      "eras": [
+        { "name": "Chicago Packers", "from": 1961, "to": 1962, "bref": "CHP", "dbName": "Chicago Packers", "dbAbbr": "CHI" },
+        { "name": "Chicago Zephyrs", "from": 1962, "to": 1963, "bref": "CHZ", "dbName": "Chicago Zephyrs", "dbAbbr": "CHI" },
+        { "name": "Baltimore Bullets", "from": 1963, "to": 1973, "bref": "BAL", "dbName": "Baltimore Bullets", "dbAbbr": "BAL" },
+        { "name": "Capital Bullets", "from": 1973, "to": 1974, "bref": "CAP", "dbName": "Capital Bullets", "dbAbbr": "CAP" },
+        { "name": "Washington Bullets", "from": 1974, "to": 1997, "bref": "WSB", "dbName": "Washington Bullets", "dbAbbr": "WAS", "espnAbbr": "WSH" },
+        { "name": "Washington Wizards", "from": 1997, "to": null, "bref": "WAS", "dbName": "Washington Wizards", "dbAbbr": "WAS", "espnAbbr": "WSH" }
+      ],
+      "notes": "Chicago Packers (1961-62, CHP) -> Chicago Zephyrs (1962-63, CHZ) -> Baltimore Bullets (1963-73, BAL—distinct from the defunct 1947-54 BAA/NBA Baltimore Bullets, BLB!) -> Capital Bullets (1973-74, CAP) -> Washington Bullets (1974-97, WSB, 1978 NBA champions) -> Washington Wizards (1997-present, NBA/BRef WAS, ESPN WSH)."
+    },
+    {
+      "id": "baltimore-bullets-1947",
+      "teamId": 1610610024,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Baltimore Bullets (1947-1954)",
+      "nbaAbbr": "BAL",
+      "dbAbbr": "BAL",
+      "brefFranchise": "BLB",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Baltimore Bullets", "from": 1947, "to": 1955, "bref": "BLB", "dbName": "Baltimore Bullets", "dbAbbr": "BAL" }
+      ],
+      "notes": "Defunct original BAA/NBA Baltimore Bullets (1947-54, 1948 BAA champions, team_id 1610610024, BRef BLB). Unrelated to the 1963-73 Baltimore Bullets (BAL, now Washington Wizards team_id 1610612764)."
+    },
+    {
+      "id": "denver-nuggets-1949",
+      "teamId": 1610610027,
+      "league": "NBA",
+      "active": false,
+      "currentName": "Denver Nuggets (1949-1950)",
+      "nbaAbbr": "DN",
+      "dbAbbr": "DN",
+      "brefFranchise": "DNN",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Denver Nuggets", "from": 1949, "to": 1950, "bref": "DNN", "dbName": "Denver Nuggets", "dbAbbr": "DN" }
+      ],
+      "notes": "Defunct 1949-50 original NBA Denver Nuggets (team_id 1610610027, BRef DNN). Unrelated to the modern ABA-merger Denver Nuggets (1976-present, DEN, team_id 1610612743)."
+    },
+    {
+      "id": "washington-capitols",
+      "teamId": 1610610036,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Washington Capitols (1946-1951)",
+      "nbaAbbr": "WAS",
+      "dbAbbr": "WAS",
+      "brefFranchise": "WSC",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Washington Capitols", "from": 1946, "to": 1951, "bref": "WSC", "dbName": "Washington Capitols", "dbAbbr": "WAS" }
+      ],
+      "notes": "Defunct BAA/NBA franchise coached by Red Auerbach (1946-51, team_id 1610610036, BRef WSC). Distinct from the 1969-70 ABA Washington Caps/Capitols (team_id 1690100012, WSA) and Washington Wizards."
+    },
+    {
+      "id": "chicago-stags",
+      "teamId": 1610610025,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Chicago Stags",
+      "nbaAbbr": "CHS",
+      "dbAbbr": "CHS",
+      "brefFranchise": "CHS",
+      "shortAliases": [],
+      "eras": [{ "name": "Chicago Stags", "from": 1946, "to": 1950, "bref": "CHS", "dbName": "Chicago Stags", "dbAbbr": "CHS" }],
+      "notes": "Defunct BAA/NBA franchise (1946-50)."
+    },
+    {
+      "id": "anderson-packers",
+      "teamId": 1610610023,
+      "league": "NBA",
+      "active": false,
+      "currentName": "Anderson Packers",
+      "nbaAbbr": "AND",
+      "dbAbbr": "AND",
+      "brefFranchise": "AND",
+      "shortAliases": [],
+      "eras": [{ "name": "Anderson Packers", "from": 1949, "to": 1950, "bref": "AND", "dbName": "Anderson Packers", "dbAbbr": "AND" }],
+      "notes": "Defunct 1949-50 NBA franchise (distinct from 1961-62 Chicago Packers, Wizards lineage)."
+    },
+    {
+      "id": "cleveland-rebels",
+      "teamId": 1610610026,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Cleveland Rebels",
+      "nbaAbbr": "CLR",
+      "dbAbbr": "CLR",
+      "brefFranchise": "CLR",
+      "shortAliases": [],
+      "eras": [{ "name": "Cleveland Rebels", "from": 1946, "to": 1947, "bref": "CLR", "dbName": "Cleveland Rebels", "dbAbbr": "CLR" }],
+      "notes": "Defunct 1946-47 BAA franchise."
+    },
+    {
+      "id": "detroit-falcons",
+      "teamId": 1610610028,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Detroit Falcons",
+      "nbaAbbr": "DEF",
+      "dbAbbr": "DEF",
+      "brefFranchise": "DTF",
+      "shortAliases": [],
+      "eras": [{ "name": "Detroit Falcons", "from": 1946, "to": 1947, "bref": "DTF", "dbName": "Detroit Falcons", "dbAbbr": "DEF" }],
+      "notes": "Defunct 1946-47 BAA franchise."
+    },
+    {
+      "id": "indianapolis-jets",
+      "teamId": 1610610029,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Indianapolis Jets",
+      "nbaAbbr": "JET",
+      "dbAbbr": "JET",
+      "brefFranchise": "INJ",
+      "shortAliases": [],
+      "eras": [{ "name": "Indianapolis Jets", "from": 1948, "to": 1949, "bref": "INJ", "dbName": "Indianapolis Jets", "dbAbbr": "JET" }],
+      "notes": "Defunct 1948-49 BAA franchise."
+    },
+    {
+      "id": "indianapolis-olympians",
+      "teamId": 1610610030,
+      "league": "NBA",
+      "active": false,
+      "currentName": "Indianapolis Olympians",
+      "nbaAbbr": "INO",
+      "dbAbbr": "INO",
+      "brefFranchise": "INO",
+      "shortAliases": [],
+      "eras": [{ "name": "Indianapolis Olympians", "from": 1949, "to": 1953, "bref": "INO", "dbName": "Indianapolis Olympians", "dbAbbr": "INO" }],
+      "notes": "Defunct 1949-53 NBA franchise."
+    },
+    {
+      "id": "pittsburgh-ironmen",
+      "teamId": 1610610031,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Pittsburgh Ironmen",
+      "nbaAbbr": "PIT",
+      "dbAbbr": "PIT",
+      "brefFranchise": "PIT",
+      "shortAliases": [],
+      "eras": [{ "name": "Pittsburgh Ironmen", "from": 1946, "to": 1947, "bref": "PIT", "dbName": "Pittsburgh Ironmen", "dbAbbr": "PIT" }],
+      "notes": "Defunct 1946-47 BAA franchise."
+    },
+    {
+      "id": "providence-steamrollers",
+      "teamId": 1610610032,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Providence Steamrollers",
+      "nbaAbbr": "PRO",
+      "dbAbbr": "PRO",
+      "brefFranchise": "PRO",
+      "shortAliases": [],
+      "eras": [{ "name": "Providence Steamrollers", "from": 1946, "to": 1949, "bref": "PRO", "dbName": "Providence Steamrollers", "dbAbbr": "PRO" }],
+      "notes": "Defunct 1946-49 BAA franchise."
+    },
+    {
+      "id": "sheboygan-redskins",
+      "teamId": 1610610033,
+      "league": "NBA",
+      "active": false,
+      "currentName": "Sheboygan Redskins",
+      "nbaAbbr": "SHE",
+      "dbAbbr": "SHE",
+      "brefFranchise": "SHE",
+      "shortAliases": [],
+      "eras": [{ "name": "Sheboygan Redskins", "from": 1949, "to": 1950, "bref": "SHE", "dbName": "Sheboygan Redskins", "dbAbbr": "SHE" }],
+      "notes": "Defunct 1949-50 NBA franchise."
+    },
+    {
+      "id": "st-louis-bombers",
+      "teamId": 1610610034,
+      "league": "BAA",
+      "active": false,
+      "currentName": "St. Louis Bombers",
+      "nbaAbbr": "BOM",
+      "dbAbbr": "BOM",
+      "brefFranchise": "STB",
+      "shortAliases": [],
+      "eras": [{ "name": "St. Louis Bombers", "from": 1946, "to": 1950, "bref": "STB", "dbName": "St. Louis Bombers", "dbAbbr": "BOM", "aliases": ["Saint Louis Bombers"] }],
+      "notes": "Defunct 1946-50 BAA/NBA franchise (distinct from 1955-68 St. Louis Hawks)."
+    },
+    {
+      "id": "toronto-huskies",
+      "teamId": 1610610035,
+      "league": "BAA",
+      "active": false,
+      "currentName": "Toronto Huskies",
+      "nbaAbbr": "HUS",
+      "dbAbbr": "HUS",
+      "brefFranchise": "TRH",
+      "shortAliases": [],
+      "eras": [{ "name": "Toronto Huskies", "from": 1946, "to": 1947, "bref": "TRH", "dbName": "Toronto Huskies", "dbAbbr": "HUS" }],
+      "notes": "Defunct 1946-47 BAA franchise (hosted the very first BAA/NBA game on 1946-11-01 vs New York Knicks)."
+    },
+    {
+      "id": "waterloo-hawks",
+      "teamId": 1610610037,
+      "league": "NBA",
+      "active": false,
+      "currentName": "Waterloo Hawks",
+      "nbaAbbr": "WAT",
+      "dbAbbr": "WAT",
+      "brefFranchise": "WAT",
+      "shortAliases": [],
+      "eras": [{ "name": "Waterloo Hawks", "from": 1949, "to": 1950, "bref": "WAT", "dbName": "Waterloo Hawks", "dbAbbr": "WAT" }],
+      "notes": "Defunct 1949-50 NBA franchise (unrelated to Atlanta Hawks)."
+    },
+    {
+      "id": "kentucky-colonels",
+      "teamId": 1690100003,
+      "league": "ABA",
+      "active": false,
+      "currentName": "Kentucky Colonels",
+      "nbaAbbr": "KEN",
+      "dbAbbr": "KEN",
+      "brefFranchise": "KEN",
+      "shortAliases": ["colonels"],
+      "eras": [{ "name": "Kentucky Colonels", "from": 1967, "to": 1976, "bref": "KEN", "dbName": "Kentucky Colonels", "dbAbbr": "KEN" }],
+      "notes": "Defunct ABA franchise (1967-76, 1975 ABA champions)."
+    },
+    {
+      "id": "spirits-of-st-louis",
+      "teamId": 1690100021,
+      "league": "ABA",
+      "active": false,
+      "currentName": "Spirits of St. Louis",
+      "nbaAbbr": "SSL",
+      "dbAbbr": "SSL",
+      "brefFranchise": "SSL",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Houston Mavericks", "from": 1967, "to": 1969, "bref": "HSM", "dbName": "Houston Mavericks", "dbAbbr": "HSM" },
+        { "name": "Carolina Cougars", "from": 1969, "to": 1974, "bref": "CAR", "dbName": "Carolina Cougars", "dbAbbr": "CAR" },
+        { "name": "Spirits of St. Louis", "from": 1974, "to": 1976, "bref": "SSL", "dbName": "Spirits of St. Louis", "dbAbbr": "SSL" }
+      ],
+      "notes": "ABA franchise (Houston Mavericks -> Carolina Cougars -> Spirits of St. Louis; famous perpetual NBA TV-revenue buyout)."
+    },
+    {
+      "id": "virginia-squires",
+      "teamId": 1690100017,
+      "league": "ABA",
+      "active": false,
+      "currentName": "Virginia Squires",
+      "nbaAbbr": "VIR",
+      "dbAbbr": "VIR",
+      "brefFranchise": "VIR",
+      "shortAliases": ["squires"],
+      "eras": [
+        { "name": "Oakland Oaks", "from": 1967, "to": 1969, "bref": "OAK", "dbName": "Oakland Oaks", "dbAbbr": "OAK" },
+        { "name": "Washington Caps", "from": 1969, "to": 1970, "bref": "WSA", "dbName": "Washington Capitols", "dbAbbr": "WSA", "aliases": ["ABA Washington Capitols"] },
+        { "name": "Virginia Squires", "from": 1970, "to": 1976, "bref": "VIR", "dbName": "Virginia Squires", "dbAbbr": "VIR" }
+      ],
+      "notes": "ABA franchise (Oakland Oaks -> Washington Caps 1969-70 -> Virginia Squires 1970-76; Julius Erving and George Gervin played here)."
+    },
+    {
+      "id": "utah-stars",
+      "teamId": 1690100016,
+      "league": "ABA",
+      "active": false,
+      "currentName": "Utah Stars",
+      "nbaAbbr": "UTS",
+      "dbAbbr": "UTS",
+      "brefFranchise": "UTS",
+      "shortAliases": [],
+      "eras": [
+        { "name": "Anaheim Amigos", "from": 1967, "to": 1968, "bref": "ANA", "dbName": "Anaheim Amigos", "dbAbbr": "ANA" },
+        { "name": "Los Angeles Stars", "from": 1968, "to": 1970, "bref": "LAS", "dbName": "Los Angeles Stars", "dbAbbr": "LAS" },
+        { "name": "Utah Stars", "from": 1970, "to": 1975, "bref": "UTS", "dbName": "Utah Stars", "dbAbbr": "UTS" }
+      ],
+      "notes": "ABA franchise (Anaheim Amigos -> Los Angeles Stars -> Utah Stars, 1971 ABA champions)."
+    }
+  ],
+  "ambiguousTerms": {
+    "hornets": {
+      "candidates": [
+        { "franchiseId": "charlotte-hornets", "eraBref": "CHH", "label": "Charlotte Hornets (1988-2002, CHH — Charlotte lineage)" },
+        { "franchiseId": "new-orleans-pelicans", "eraBref": "NOH", "label": "New Orleans / OKC Hornets (2002-2013, NOH/NOK — Pelicans lineage)" },
+        { "franchiseId": "charlotte-hornets", "eraBref": "CHO", "label": "Charlotte Hornets (2014-present, CHO — Charlotte lineage)" }
+      ],
+      "note": "Bare 'Hornets' spans TWO distinct NBA franchises because of the 2014 history transfer: Charlotte (1988-2002 CHH & 2014-present CHO) vs. New Orleans Pelicans (2002-2013 NOH/NOK)."
+    },
+    "baltimore bullets": {
+      "candidates": [
+        { "franchiseId": "baltimore-bullets-1947", "eraBref": "BLB", "label": "Baltimore Bullets (1947-1954, BLB — defunct BAA/NBA franchise)" },
+        { "franchiseId": "washington-wizards", "eraBref": "BAL", "label": "Baltimore Bullets (1963-1973, BAL — Washington Wizards lineage)" }
+      ],
+      "note": "'Baltimore Bullets' refers to two unrelated NBA franchises: the defunct 1947-54 BAA/NBA champions (BLB) and the 1963-73 franchise that became the Washington Wizards (BAL)."
+    },
+    "bullets": {
+      "candidates": [
+        { "franchiseId": "washington-wizards", "eraBref": "WSB", "label": "Baltimore / Capital / Washington Bullets (1963-1997, BAL/CAP/WSB — Wizards lineage)" },
+        { "franchiseId": "baltimore-bullets-1947", "eraBref": "BLB", "label": "Baltimore Bullets (1947-1954, BLB — defunct BAA/NBA franchise)" }
+      ],
+      "note": "'Bullets' usually refers to the 1963-97 Wizards lineage (BAL/CAP/WSB), but pre-1955 references belong to the defunct original 1947-54 Baltimore Bullets (BLB)."
+    },
+    "denver nuggets": {
+      "candidates": [
+        { "franchiseId": "denver-nuggets", "eraBref": "DEN", "label": "Denver Nuggets (1974-present, DEN — ABA-merger franchise)" },
+        { "franchiseId": "denver-nuggets-1949", "eraBref": "DNN", "label": "Denver Nuggets (1949-1950, DNN — defunct original NBA franchise)" }
+      ],
+      "note": "Modern Denver Nuggets (DEN, 1974-present) are unrelated to the defunct 1949-50 NBA Denver Nuggets (DNN)."
+    },
+    "nuggets": {
+      "candidates": [
+        { "franchiseId": "denver-nuggets", "eraBref": "DEN", "label": "Denver Nuggets (1974-present, DEN — ABA-merger franchise)" },
+        { "franchiseId": "denver-nuggets-1949", "eraBref": "DNN", "label": "Denver Nuggets (1949-1950, DNN — defunct original NBA franchise)" }
+      ],
+      "note": "Modern Denver Nuggets (DEN, 1974-present) are unrelated to the defunct 1949-50 NBA Denver Nuggets (DNN)."
+    },
+    "washington capitols": {
+      "candidates": [
+        { "franchiseId": "washington-capitols", "eraBref": "WSC", "label": "Washington Capitols (1946-1951, WSC — BAA/NBA)" },
+        { "franchiseId": "virginia-squires", "eraBref": "WSA", "label": "Washington Caps / Capitols (1969-1970, WSA — ABA, became Virginia Squires)" }
+      ],
+      "note": "1946-51 BAA/NBA Washington Capitols (WSC) are unrelated to the 1969-70 ABA Washington Caps (WSA)."
+    },
+    "packers": {
+      "candidates": [
+        { "franchiseId": "washington-wizards", "eraBref": "CHP", "label": "Chicago Packers (1961-1962, CHP — Wizards lineage)" },
+        { "franchiseId": "anderson-packers", "eraBref": "AND", "label": "Anderson Packers (1949-1950, AND — defunct NBA franchise)" }
+      ],
+      "note": "Anderson Packers (1949-50) and Chicago Packers (1961-62, Wizards lineage) are two distinct NBA franchises."
+    },
+    "hawks": {
+      "candidates": [
+        { "franchiseId": "atlanta-hawks", "eraBref": "ATL", "label": "Milwaukee / St. Louis / Atlanta Hawks (1951-present, MLH/STL/ATL — Hawks lineage)" },
+        { "franchiseId": "waterloo-hawks", "eraBref": "WAT", "label": "Waterloo Hawks (1949-1950, WAT — defunct NBA franchise)" }
+      ],
+      "note": "The 1949-50 Waterloo Hawks (WAT) are unrelated to the Milwaukee / St. Louis / Atlanta Hawks (MLH/STL/ATL, who were the Tri-Cities Blackhawks in 1949-51)."
+    },
+    "mavericks": {
+      "candidates": [
+        { "franchiseId": "dallas-mavericks", "eraBref": "DAL", "label": "Dallas Mavericks (1980-present, DAL — NBA franchise)" },
+        { "franchiseId": "spirits-of-st-louis", "eraBref": "HSM", "label": "Houston Mavericks (1967-1969, HSM — ABA franchise, became Spirits of St. Louis)" }
+      ],
+      "note": "The NBA Dallas Mavericks (1980-present, DAL) are unrelated to the 1967-69 ABA Houston Mavericks (HSM, later Carolina Cougars / Spirits of St. Louis)."
+    },
+    "rockets": {
+      "candidates": [
+        { "franchiseId": "houston-rockets", "eraBref": "HOU", "label": "San Diego / Houston Rockets (1967-present, SDR/HOU — NBA franchise)" },
+        { "franchiseId": "denver-nuggets", "eraBref": "DNR", "label": "Denver Rockets (1967-1974, DNR — ABA franchise, became Denver Nuggets)" }
+      ],
+      "note": "Between 1967 and 1974, 'Rockets' spans two franchises: NBA San Diego/Houston Rockets (SDR/HOU) and ABA Denver Rockets (DNR, now Denver Nuggets)."
+    }
+  }
+}

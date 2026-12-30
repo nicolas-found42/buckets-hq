@@ -1,0 +1,57 @@
+# Learn how Buckets HQ stores your work
+
+[Quick start](../README.md#quick-start) · [Backup and recovery](backup.md) · [Command reference](cli.md)
+
+## Ideas and posts
+
+Start with an [idea](../README.md#refine-an-idea) when you have a lead to check. A writer turns it into a draft you can review in Studio. Regenerating creates a separate draft so you can compare versions.
+
+The **Generation** queue holds requests for drafts. The [posting queue](../README.md#the-queue) holds posts the owner has approved. Pausing one leaves the other running. A post with its own scheduled time can still go out while both queues are paused.
+
+## Project files
+
+These files belong to your installation. Keep a private backup of them alongside your database export.
+
+| Path | Contents |
+| --- | --- |
+| `ideas/*.md` | Lead, notes, star and link to a draft |
+| `posts/<date>/<slug>/post.json` | Caption, slides, sources, approval, queue membership and publication status |
+| `posts/<date>/<slug>/export/` | Rendered media and caption |
+| `photos/`, `footage/clips/` | Saved pictures and tracked clips |
+| `photos/cut/` | People and objects cut out of a photo, used by slides with `cutout` |
+| `photos/plates/` | Inked prints of photos. Git ignores them and an export makes them again |
+| `research/*.md` | Research notes |
+| [config.json](../config.json) | Account handle, time zone, port and daily mix |
+
+## Local database
+
+[Idea research](cli.md#idea-sources) keeps its publisher catalog and article references in `kv_store` under `idea_publishers`. The separate six-hour search cache in `vault_cache` can expire without removing publishers. Use a full database backup to retain the catalog. `idea_engine_seen` remembers which suggestions were shown, saved or dismissed.
+
+A checkout alone cannot tell you the latest queue order or how a post performed. Each copy of HQ keeps changing records in its own `data/hq.sqlite`. The dashboard, command line and writer share that database when they use the same folder.
+
+For local scheduling, a post's file says it is queued. SQLite holds the order, pace, next turn and pause setting. With [hosted posting](../README.md#hosted-posting), Cloudflare owns that schedule. SQLite caches the latest confirmed settings and each post file holds its hosted approval ID and state. Restoring files does not change the remote schedule. The file and database need to come from the same point in time when you [restore](backup.md#restore-on-another-mac).
+
+The database also holds media credits and source links, Instagram measurements, comments, editorial decisions, writer settings and requests, daily receipts, feeds and caches. [Check its path and row counts](cli.md#db-status) before troubleshooting a missing record.
+
+<details>
+<summary>What happens on first open?</summary>
+
+[The storage layer](../lib/db.mjs) creates the schema and enables write-ahead logging (WAL). Recent writes can still be in `hq.sqlite-wal`. Copying just the open database file can miss them.
+
+On first open, HQ creates a local database and [migrates old files](cli.md#db-migrate) if present. A new checkout contains no historical records.
+
+</details>
+
+## Other local files
+
+[Git ignores](../.gitignore) the entire `data/` directory, including the writer log, file locks, Basketball Reference cache and optional NBA Warehouse DuckDB link. The warehouse is a separate data source.
+
+Git also excludes account settings, private deployments, research, photos, clips, posts and ideas.
+
+## Daily run
+
+The daily job records its start, collects stats and news, and asks the selected writer for drafts. A receipt tells **Today** what finished and what needs attention. The [daily procedure](../AGENTS.md#daily-run) leaves approval and publishing to the owner.
+
+## Reference grading
+
+The [reference archive](../README.md#follow-reference-grading) lets you compare other pages' posts and study formats. Downloading and grading can spend credits. Rebuilding lessons uses saved grades. The archive and its reports stay separate from Studio posts and the database.

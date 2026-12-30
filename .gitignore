@@ -1,0 +1,67 @@
+# A checkout holds application code. New top-level content stays local by default.
+/*
+!/.gitignore
+!/.github/
+!/.githooks/
+!/README.md
+!/AGENTS.md
+!/CLAUDE.md
+!/PLAYBOOK.md
+!/Open Dashboard.command
+!/Watch Grading.command
+!/app/
+!/brand/
+!/cloud/
+!/dashboard/
+!/docs/
+!/hq.mjs
+!/lib/
+!/package.json
+!/server.mjs
+!/studio/
+!/test/
+!/tools/
+!/config.example.json
+
+# Personal work, credentials, caches and private deployments
+config.json
+cloud/*.jsonc
+!cloud/*.example.jsonc
+data/
+ideas/
+posts/
+photos/
+footage/
+research/
+node_modules/
+.wrangler/
+.DS_Store
+__pycache__/
+*.pyc
+*.jsonl
+*.zip
+*.tar*
+
+# Local access, private exports and research
+.env*
+.dev.vars*
+.cookies/
+cookies*.txt
+*.pem
+*.p12
+*.key
+*.sqlite*
+*.db
+*.db-*
+*.duckdb*
+*.bak
+*.log
+.secrets/
+backup/
+backups/
+*.har
+/.impeccable/
+/nba-corpus/
+/NBA-Instagram-*/
+/promo/
+/APP.md

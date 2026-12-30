@@ -1,0 +1,148 @@
+import { $, $$, api, esc, href, act, dialog, formData, live, toast } from './app.js';
+import { slideStrip } from './plan.js';
+
+const money = (n, digits = 2) => Number.isFinite(n) ? '$' + n.toFixed(digits) : 'Unavailable';
+const when = time => new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+export function spending(u) {
+  return u ? `Jev · ${u.requests} requests · ${money(u.cost, 4)} on OpenRouter · ${u.go} on Go${u.limited ? ' · Limit reached' : ''}${u.failed ? ' · ' + u.failed + ' incomplete' : ''}` : '';
+}
+function account({ router, go, at }) {
+  const metric = (name, value, detail) => `<div><span class="small quiet">${esc(name)}</span><strong>${esc(value)}</strong><span class="small quiet">${esc(detail)}</span></div>`;
+  return `<div class="head"><h2>Jev usage</h2><div class="row small quiet">Updated ${esc(when(at))}<button class="plain" id="refresh-usage">Refresh</button></div></div>
+    <div class="balances">${metric('OpenRouter', money(router.remaining), Number.isFinite(router.used) ? money(router.used) + ' used by this key' : 'Available credit')}
+    ${go.length ? go.map(w => metric('OpenCode Go · ' + w.name, Number(w.left.toFixed(2)) + '% left', w.reset ? 'Resets ' + when(w.reset) : 'Remaining')).join('') : metric('OpenCode Go', 'Unavailable', 'Check KeyDeck')}</div>
+    <p class="small quiet">Jev uses OpenRouter first, then Go if credit runs out. Your chosen writer never switches automatically.</p>`;
+}
+export function generationExtras() {
+  const el = $('#usage');
+  const refresh = async () => {
+    el.textContent = 'Checking Jev balances…';
+    try {
+      el.innerHTML = account(await api('usage'));
+      $('#refresh-usage', el).onclick = refresh;
+    } catch { el.innerHTML = 'Balances unavailable. <button class="plain">Try again</button>'; $('button', el).onclick = refresh; }
+  };
+  refresh();
+  $('#limits').onclick = b => act(b.currentTarget, async () => {
+    const s = await api('creation-settings');
+    dialog('Creation settings', `<form id="limits-form"><label>Daily writer<select name="dailyWriter"><option value="">Choose before running</option><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
+      <p>Manual requests always use the writer you choose for that draft.</p>
+      <label>Maximum Jev requests per draft, recheck or wording fix<input required type="number" min="0" max="100" name="jevRequests" value="${s.jevRequests}"></label>
+      <label>Stop after this much OpenRouter spend ($)<input type="number" required min="0" max="10" step=".01" name="jevDollars" value="${s.jevDollars}"></label>
+      <p class="small">Limits apply between calls. The last call can cross the dollar amount. Each wording fix gets its own allowance, up to two after a draft. Zero turns off Jev for drafts and rechecks. News, refinement and reference grading have separate usage.</p><button class="main">Save settings</button></form>`, d => {
+      const form = $('#limits-form', d);
+      form.elements.dailyWriter.value = s.dailyWriter;
+      form.onsubmit = e => {
+        e.preventDefault();
+        act($('button', form), async () => {
+          const v = formData(form);
+          await api('creation-settings', { dailyWriter: v.dailyWriter, jevRequests: +v.jevRequests, jevDollars: +v.jevDollars });
+          d.close(); toast('Creation settings saved');
+        });
+      };
+    });
+  });
+  $('#compare').onclick = () => {
+    const drafts = live().posts.filter(x => x.status === 'draft' && x.writer && x.export?.files?.length && !x.staleSlides);
+    const pairs = drafts.flatMap((x, i) => drafts.slice(i + 1).filter(y => x.idea && x.idea === y.idea && x.writer !== y.writer).map(y => [x,y]));
+    if (!pairs.length) return dialog('Compare drafts', '<p>Regenerate an unscheduled draft using the other writer, then return here to compare both versions without seeing their authors. This never starts a request.</p>');
+    const compare = i => {
+      const pair = [...pairs[i]];
+      if (Math.random() < .5) pair.reverse();
+      dialog('Compare drafts', `<p>${i + 1} of ${pairs.length} · Pick the version you would publish. These drafts may have different feedback or edits.</p>
+        ${pair.map((x,j) => `<h2>Version ${'AB'[j]}</h2>${slideStrip(x)}<p class="pre">${esc(x.fullCaption)}</p><button data-prefer="${j}">Prefer ${'AB'[j]}</button>`).join('')}
+        <p id="result" role="status"></p>${pairs.length > 1 ? '<button id="next-pair">Next pair</button>' : ''}`, d => {
+        $$('[data-prefer]',d).forEach(b => b.onclick = () => act(b, async () => {
+          const winner = pair[+b.dataset.prefer];
+          await api('preference', { id: winner.id, other: pair.find(x => x !== winner).id, versions: Object.fromEntries(pair.map(x => [x.id,x.version])) });
+          $('#result',d).textContent = 'Saved. ' + pair.map((x,j) => 'AB'[j] + ' was ' + x.writer).join(' · ');
+          $$('[data-prefer]',d).forEach(x => x.hidden = true);
+        }));
+        if ($('#next-pair',d)) $('#next-pair',d).onclick = () => compare((i + 1) % pairs.length);
+      });
+    };
+    compare(0);
+  };
+}
+
+const kinds = {
+  quote: 'Quote & attribution', measurement: 'Listed size', calculation: 'Calculation',
+  codes: 'Location & codes', identity: 'Player background', statistic: 'Statistic', fact: 'Reported fact',
+  mixed: 'Factual premise', prompt: 'Reader prompt', prediction: 'Prediction', scenario: 'Hypothetical', opinion: 'Opinion',
+};
+const actions = {
+  insufficient: ['Needs a source', 'Add a record for this detail or remove the unsupported part.'],
+  conflict: ['Contradiction', 'Compare the wording with the records and correct the mismatch.'],
+  ambiguous: ['Needs judgment', 'The evidence check was inconclusive. Verify the premise or make the fictional setup clearer.'],
+  uncertain: ['Earlier review', 'Recheck to separate factual premises from creative copy.'],
+  unchecked: ['Not checked', 'Retry the check or verify this wording manually.'],
+};
+const guidance = {
+  quote: 'Compare the speaker, exact words and context with the original interview.',
+  statistic: 'Check the game or career record in NBA Warehouse first. Use Basketball-Reference for missing fields.',
+  measurement: 'Compare the measurement and units with the player’s listed profile.',
+  codes: 'Check the country and its dialing code together.',
+  calculation: 'Verify both inputs in the records, then recalculate in the same units.',
+  identity: 'Confirm the player’s team, country or league in a roster or profile.',
+};
+function records(item) {
+  const sources = item.evidence || (item.url ? [item] : []);
+  if (!sources.length) return '';
+  return `<details class="records"><summary>Records consulted (${sources.length})</summary>
+    ${sources.map(({url, title, authority, excerpt}, i) => {
+      const label = esc(authority || title || url || 'Record ' + (i + 1));
+      return `<details><summary>${label}</summary>${url ? `<a target="_blank" rel="noopener" href="${href(url)}">Open record</a>` : ''}<p>${esc(excerpt)}</p></details>`;
+    }).join('')}</details>`;
+}
+
+function reviewGroup(label, rows, tone, open) {
+  if (!rows.length) return '';
+  const sections = new Map();
+  for (const { item, claim } of rows) {
+    if (!sections.has(item)) sections.set(item, []);
+    sections.get(item).push(claim);
+  }
+  return `<details class="review-group ${tone}" ${open ? 'open' : ''}><summary>${label} (${rows.length})</summary>
+    ${[...sections].map(([item, claims]) => `<section><h3>${esc(item.where)}</h3><div>
+      ${claims.map(c => {
+        const action = tone === 'attention' && (actions[c.result] || actions.unchecked);
+        const advice = c.result !== 'unchecked' && guidance[c.kind];
+        return `<div class="review-line"><b>${esc(kinds[c.kind] || 'Wording')}</b><div>
+          ${action ? `<strong class="${c.result === 'conflict' ? 'state bad' : 'caution'}">${esc(action[0])}</strong> ` : ''}${esc(c.text)}
+          ${action ? `<p>${esc(advice || action[1])}</p>` : ''}
+          ${(c.conversions || []).map(x => `<p class="quiet">${esc(x)}</p>`).join('')}
+          </div></div>`;
+      }).join('')}
+      ${tone === 'creative' ? '' : records(item)}
+    </div></section>`).join('')}</details>`;
+}
+
+export function report(post) {
+  const v = post.reviewCurrent === false ? null : post.verification, p = post.production;
+  if (!p) return '';
+  const revisions = p.revisions || [], latest = revisions.at(-1);
+  const rows = (v?.items || []).flatMap(item => (item.claims || [item]).map(claim => ({ item, claim })));
+  const facts = rows.filter(r => r.claim.result === 'supported');
+  const creative = rows.filter(r => r.claim.result === 'opinion');
+  const flagged = rows.filter(r => !['supported','opinion'].includes(r.claim.result));
+  const notes = [...new Set([...(latest?.art?.feedback || latest?.visual || []), ...(latest?.editorial || []), ...(latest?.rubric?.feedback || [])])];
+  const earlier = v?.items?.some(i => !i.claims);
+  const summary = post.reviewIssue ? 'Needs attention' : v?.owner ? 'Reviewed by you' : 'Wording checked';
+  return `<details class="draft-review"><summary>Draft review · <span class="review-status">${summary}</span><span class="unsaved" hidden>Save changes to review this version</span></summary>
+    <div class="saved-review">
+    ${post.reviewIssue ? `<p class="warn">${esc(post.reviewIssue)}</p>` : ''}
+    ${earlier ? '<p>Previous slide-level review. Check facts again for a breakdown by claim.</p>' : ''}
+    ${v?.owner ? '<p>You confirmed this version. Earlier findings are shown for reference.</p>' : ''}
+    ${!earlier && facts.length ? '<p>For lines that mix fact and fiction, the check covers only the labeled detail.</p>' : ''}
+    ${reviewGroup('Needs attention', flagged, 'attention', !earlier && !v?.owner)}
+    ${reviewGroup('Supported facts', facts, 'verified', !flagged.length && !earlier)}
+    ${reviewGroup('No source needed', creative, 'creative', !facts.length && !flagged.length)}
+    ${v?.sourceUse?.sites?.length ? `<p class="small"><b>Reporting used</b> · ${esc(v.sourceUse.sites.join(' · '))}</p>` : ''}
+    </div>
+    ${notes.length ? `<details><summary>Visual and editorial notes from generation (${notes.length})</summary><ul>${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>` : ''}
+    <details><summary>Review history · ${revisions.length} versions saved</summary>
+      <p>${esc(p.board?.direction)}</p><p>${esc(p.model)} · ${esc(spending(p.usage))}</p>
+      ${(p.rechecks || []).map(r => `<p class="small">${esc(when(r.at))} · ${r.owner ? 'Owner review' : esc(spending(r))}</p>`).join('')}
+    </details>
+    ${post.status === 'draft' ? `<div class="row">${post.reviewIssue ? '<button id="fix-wording" class="main">Fix open lines</button>' : ''}<button id="recheck">Check facts again</button><button id="verified" class="plain">I verified the facts myself</button></div>` : ''}</details>`;
+}

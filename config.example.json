@@ -1,0 +1,10 @@
+{
+  "handle": "example.basketball",
+  "tagline": "Basketball stories",
+  "timezone": "America/New_York",
+  "port": 4110,
+  "metaAppLive": false,
+  "slidesUrl": "",
+  "dailyMix": { "meme": 1, "news": 1 },
+  "postTimes": ["11:30", "15:30", "19:00", "21:00"]
+}

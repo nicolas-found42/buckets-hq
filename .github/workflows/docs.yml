@@ -1,0 +1,30 @@
+name: Documentation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  docs:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test test/docs.test.mjs
+      - name: Preserve published links
+        if: github.event_name == 'pull_request'
+        run: |
+          if git cat-file -e HEAD^1:docs/urls.txt 2>/dev/null; then
+            git show HEAD^1:docs/urls.txt > "$RUNNER_TEMP/old-urls"
+            if grep -Fxv -f docs/urls.txt "$RUNNER_TEMP/old-urls"; then
+              echo "Keep the old page or add an alias for each removed heading."
+              exit 1
+            fi
+          fi

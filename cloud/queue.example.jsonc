@@ -1,0 +1,30 @@
+{
+  "name": "example-hq-queue",
+  "main": "scheduler.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "PUBLIC_ORIGIN": "https://queue.example.invalid",
+    "IG_HANDLE": "example.basketball"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "QUEUE",
+        "class_name": "InstagramQueue"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "InstagramQueue"
+      ]
+    }
+  ]
+}

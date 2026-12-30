@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a3fa8">
+<title>Buckets HQ</title>
+<link rel="icon" type="image/png" href="/dashboard/art/logo.png">
+<link rel="stylesheet" href="/dashboard/style.css">
+<script>try { if (sessionStorage.getItem('hq-session')) document.documentElement.classList.add('on'); } catch { /* asks again */ }</script>
+</head>
+<body>
+<div id="desktop" inert>
+  <a class="skip" href="#main">Skip to content</a>
+  <ul id="icons" aria-label="Desktop"></ul>
+  <div id="window">
+    <div class="title-bar"><img src="/dashboard/art/logo.png" alt=""><span id="caption">Buckets HQ</span><div class="caption-buttons"><button type="button" data-window="min" aria-label="Minimize"></button><button type="button" data-window="max" aria-label="Maximize"></button><button type="button" data-window="close" aria-label="Close"></button></div></div>
+    <div class="menu-bar" role="group" aria-label="Menus"><button type="button" popovertarget="menu-file">File</button><button type="button" popovertarget="menu-view">View</button><button type="button" popovertarget="menu-pages">Favorites</button><button type="button" popovertarget="menu-help">Help</button></div>
+    <div class="tool-bar" role="group" aria-label="Toolbar"><button type="button" data-do="back"><img src="/dashboard/art/back.svg" alt="">Back</button><button type="button" data-do="forward" aria-label="Forward"><img src="/dashboard/art/forward.svg" alt=""></button><i></i><a href="#today"><img src="/dashboard/art/home.svg" alt="">Home</a><i></i><button type="button" data-do="idea"><img src="/dashboard/art/idea-new.svg" alt="">New idea</button><button type="button" data-do="post"><img src="/dashboard/art/nav-studio.png" alt="">Make a post</button></div>
+    <label class="address-bar"><span>Address</span><select id="address"></select></label>
+    <div class="panes">
+      <nav aria-label="Main"><div id="nav"></div><p id="who"></p></nav>
+      <main id="main" tabindex="-1"><p class="quiet">Loading</p></main>
+    </div>
+    <div class="status-bar"><span id="count"></span><span id="whose"></span></div>
+  </div>
+  <div id="taskbar"><button type="button" id="start" popovertarget="start-menu">start</button><button type="button" id="task" aria-pressed="true"><img src="/dashboard/art/logo.png" alt=""><span>Buckets HQ</span></button><div id="tray"><a id="tray-queue" href="#queue"><img src="/dashboard/art/nav-queue.png" alt=""></a><time id="clock"></time></div></div>
+  <div id="start-menu" popover></div>
+  <div class="menu" id="menu-file" popover><button type="button" data-do="idea">New idea…</button><button type="button" data-do="post">Make a post…</button><hr><button type="button" data-do="logoff">Log Off</button><button type="button" data-window="close">Close</button></div>
+  <div class="menu" id="menu-view" popover><button type="button" data-window="max">Maximize or restore</button><button type="button" data-window="min">Minimize</button><hr><button type="button" data-do="back">Back</button><button type="button" data-do="forward">Forward</button></div>
+  <div class="menu" id="menu-pages" popover></div>
+  <div class="menu" id="menu-help" popover><button type="button" data-do="about">About Buckets HQ</button></div>
+</div>
+<dialog id="dlg" closedby="any" aria-labelledby="dlg-title"></dialog>
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<section id="welcome" aria-label="Log on">
+  <div class="welcome-brand"><p class="wordmark"><img src="/dashboard/art/logo.png" alt=""><span>Buckets<sup>HQ</sup></span></p><p>To begin, click your user name</p></div>
+  <button type="button" id="account"><img src="/dashboard/art/logo.png" alt=""><span><b id="account-name">Buckets HQ</b><small id="account-note" role="status"></small></span></button>
+  <p class="welcome-foot">Buckets HQ keeps running while you are logged off.<br>Approved posts still go out.</p>
+</section>
+<script type="module" src="/dashboard/app.js"></script>
+</body>
+</html>
