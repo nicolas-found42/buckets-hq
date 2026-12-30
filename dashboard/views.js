@@ -278,7 +278,9 @@ export const views = {
         <h2>The stories behind it</h2><div class="scroll"><table><tr><th>Name</th><th class="r">Stories</th><th>Outlets</th><th>vs. yesterday</th><th>Example</th><th></th></tr>
         ${topics.map(x => `<tr><td><b>${esc(x.name)}</b></td><td class="r">${x.stories}</td><td><details><summary>${x.sources.length}</summary>${esc(x.sources.join(', '))}</details></td>
           <td>${move(x)}</td><td>${link(x.url, x.sample)}</td><td>${ideaButton(x.name, `${x.sample}\n${x.url}`, 'meme')}</td></tr>`).join('')}</table></div>`,
-      searches: () => `<p class="quiet">NBA matches in Google’s trending searches. Traffic is approximate.${t.markets ? ' Markets checked · ' + esc(t.markets.join(', ')) : ''}</p>
+      searches: () => `<p class="quiet">${t.pageMarkets?.length
+        ? `NBA matches in Google’s 24-hour trending lists (${esc(t.pageMarkets.join(', '))}) and live feeds across checked markets.`
+        : 'NBA matches in Google’s trending searches.'} Traffic is approximate.${t.markets ? ' Markets checked · ' + esc(t.markets.join(', ')) : ''}</p>
         ${list(searches.map(q => row(q.term || q.name || q.title || String(q), q.url, [q.market || 'US', q.traffic, q.about].filter(Boolean).join(' · '), 'news')))}`,
       video: () => `<p class="quiet">Most viewed among recent uploads in the last seven days. Channel page dates and views are estimates.</p>
         ${list(videos.map(v => row(v.title, v.url, `${v.source} · ${v.approximate ? '≈' : ''}${fmt(v.views)} views · ${ago(v.published)}`, 'meme')))}`,
