@@ -58,6 +58,7 @@ test('metered Jev photo review only processes public candidates and returns supp
     return Response.json({ model: 'typesafe/jev-1.16', usage: { cost: .01 }, answers: {
       watermark_0: { type: 'noul', noul: .06 }, subject_0: { type: 'noul', noul: .89 },
       crop_0: { type: 'noul', noul: .86 }, box_0: { type: 'box', box: { left: .2, right: .6, top: .1, bottom: .5 } },
+      expressive_0: { type: 'noul', noul: .8 }, specific_0: { type: 'noul', noul: .75 }, moment_0: { type: 'noul', noul: .7 },
     } });
   });
   const { run, usage } = meter();
@@ -68,7 +69,7 @@ test('metered Jev photo review only processes public candidates and returns supp
   assert.equal(result.size, 1);
   assert.equal(result.get('public').focus, '40% 24%');
   assert.doesNotMatch(JSON.stringify(state), /Private local photo|cHJpdmF0ZQ/);
-  assert.equal(Object.keys(questions).length, 4);
+  assert.equal(Object.keys(questions).length, 7);
   const malformed = await reviewPhotoBatch(photos, exact, async () => ({ answers: {} }));
   assert.equal(malformed.size, 0);
 });

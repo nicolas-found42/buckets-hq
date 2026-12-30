@@ -6,6 +6,41 @@ const broad = new Set(['nba', 'basketball', 'hoops', 'sports', 'nbaculture', 'nb
 const STOCK = /\b(here['’]s (?:why|the thing|what)|the reality|let that sink in|level up|game[- ]changer|buckle up|the truth about|you won['’]t believe|what they don['’]t tell you|built different|say less|and that['’]s (?:okay|the point)|a thread|a testament to|the rest is history|different breed|changed the game forever|what a time to be alive)\b/i;
 const words = value => String(value || '').trim().split(/\s+/).filter(Boolean).length;
 
+// Patterns that make sports copy read like generated filler rather than a person talking.
+// Used as advisory notes and ranking penalties, never as a factual check.
+export const AI_TELL_PATTERNS = [
+  [/\b(?:it'?s|it is) not just\b/i, 'Forced "not just X" contrast'],
+  [/\bmore than just\b/i, '"More than just" cliché'],
+  [/\b(?:isn'?t|is not) just\b/i, 'Forced "not just" contrast'],
+  [/\ba testament to\b/i, '"A testament to" cliché'],
+  [/\bin a world where\b/i, '"In a world where" opener'],
+  [/\bhere'?s (?:why|the thing|what)\b/i, '"Here\'s why/the thing" template'],
+  [/\bthe (?:reality|truth) is\b/i, '"The reality/truth is" template'],
+  [/\blet that sink in\b/i, '"Let that sink in" filler'],
+  [/\b(?:at the end of the day|when all is said and done)\b/i, 'Filler transition'],
+  [/\b(?:you won'?t believe|what happens next|wait for it)\b/i, 'Engagement-bait teaser'],
+  [/\b(?:and that'?s (?:the point|the beauty|what makes|why))\b/i, 'Explainer wrap-up'],
+  [/\b(?:becomes a problem|tells you everything you need to know|speaks volumes|a reminder that)\b/i, 'AI-style editorializing'],
+  [/\b(?:some people say|many fans argue|so-called)\b/i, 'Vague strawman'],
+  [/\b(?:literally|honestly|genuinely)\b/gi, 'Overused intensifier'],
+];
+export function aiTells(text) {
+  const value = String(text || '');
+  return [...new Set(AI_TELL_PATTERNS.filter(([re]) => { re.lastIndex = 0; return re.test(value); }).map(([, label]) => label))];
+}
+export function voiceTells({ caption = '', slides = [] } = {}) {
+  const shown = slides.filter(s => s && typeof s === 'object');
+  const text = [caption, ...shown.flatMap(s => [s.headline, s.body, s.quote, s.label, s.message])].filter(Boolean).join('\n');
+  const notes = [];
+  const tells = aiTells(text);
+  if (tells.length) notes.push(`Possible AI/template phrasing: ${tells.slice(0, 3).join('; ')}. Say the specific thing instead.`);
+  if ((String(caption).match(/—/g) || []).length >= 2) notes.push('Too many em dashes. A period or comma sounds more like a person.');
+  if ((String(caption).match(/\b(?:literally|honestly|genuinely)\b/gi) || []).length >= 2) notes.push('Trim repeated intensifiers; let the detail carry the emphasis.');
+  if (shown.length > 3 && shown.every(s => s.type === 'story')) notes.push('Same slide kind throughout. Vary the visual beat.');
+  if (/^(?:thoughts|what do you think|agree\?|who says no\?|is he right\?)\s*$/i.test(String(caption).trim().split(/\n+/).at(-1) || '')) notes.push('Generic closing question. Replace it with a specific choice or cut it.');
+  return notes;
+}
+
 export function cleanTags(tags) {
   const unique = new Map();
   for (const raw of [].concat(tags ?? [])) {

@@ -63,6 +63,7 @@ backups/
 *.har
 /.impeccable/
 /nba-corpus/
+/tools/corpus/
 /NBA-Instagram-*/
 /promo/
 /APP.md
