@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from './helper.mjs';
 import { feeds, teams, parseRss, storyUrl } from '../lib/feeds.mjs';
-import { countMentions, uniqueCoverage, googleSearches, readership, discussion, attention, videoFilter } from '../lib/signals.mjs';
+import { countMentions, uniqueCoverage, googleSearches, googleTrendingPage, disambiguateTrendsPage, mergeGoogleSearches, readership, discussion, attention, videoFilter } from '../lib/signals.mjs';
 const { ingestNews, buildTrends, ruleTopic } = await import('../lib/ingest.mjs');
 
 test('every team has three publications and a channel with distinct names and URLs', () => {
@@ -49,6 +49,109 @@ test('Google markets keep traffic separate, reject ambiguous terms and retain th
   const xml = '<item><title>heat</title></item><item><title>luka doncic</title><ht:approx_traffic>500+</ht:approx_traffic><ht:news_item_url>https://a.test/story</ht:news_item_url></item>';
   assert.deepEqual(googleSearches(xml, 'PH', ['Luka Dončić']), [{ market: 'PH', term: 'luka doncic', traffic: '500+', about: '', url: 'https://a.test/story' }]);
   assert.throws(() => googleSearches('<html/>', 'US', []));
+});
+
+test('Google Trending Now parser extracts 24h NBA searches, rescues ambiguous matchups via related queries, and rejects non-NBA noise', async () => {
+  const page = [null, [
+    ['lebron james birthday', null, 'US', [1], null, null, 200000, null, 400, ['lebron james birthday', 'lebron'], [17], [], 'lebron james birthday'],
+    ['bulls vs hawks', null, 'US', [1], [2], null, 50000, null, 1000, ['bulls vs hawks', 'chicago bulls vs atlanta hawks'], [17], [], 'bulls vs hawks'],
+    ['mavs game', null, 'US', [1], [2], null, 2000, null, 150, ['mavs game'], [11], [], 'mavs game'],
+    ['alperen sengun', null, 'US', [1], [2], null, 1000, null, 200, [], [17], [], 'alperen sengun'],
+    ['alperen şengün', null, 'US', [1], [2], null, 100, null, 50, [], [17], [], 'alperen şengün'],
+    ['spurs vs arsenal', null, 'US', [1], [2], null, 50000, null, 500, ['tottenham hotspur', 'premier league'], [17], [], 'spurs vs arsenal'],
+    ['richarlison', null, 'US', [1], [2], null, 1000, null, 100, ['richarlison leaves spurs', 'premier league'], [17], [], 'richarlison'],
+    ['six kings slam', null, 'US', [1], [2], null, 10000, null, 300, ['djokovic', 'tennis', 'atp'], [17], [], 'six kings slam'],
+    ['navy basketball', null, 'US', [1], [2], null, 200, null, 75, ['navy basketball'], [17], [], 'navy basketball'],
+    ['lakers betting odds', null, 'US', [1], [2], null, 200, null, 75, [], [17], [], 'lakers betting odds'],
+    ['bracket [test] item', null, 'US', [1], [2], null, 500, null, 100, [], [17], [], 'bracket [test] item'],
+  ]];
+  const html = `<script>AF_initDataCallback({key: "ds:0", hash: 'abc123', data:${JSON.stringify(page)}, sideChannel: {"a":[1,2]}});</script>`;
+  const rows = googleTrendingPage(html, 'US', ['LeBron James', 'Alperen Şengün']);
+  assert.deepEqual(rows.map(r => [r.term, r.traffic, r.about]), [
+    ['lebron james birthday', '200K+', 'Active · +400%'],
+    ['bulls vs hawks', '50K+', '+1,000%'],
+    ['mavs game', '2K+', '+150%'],
+    ['alperen sengun', '1K+', '+200%'],
+  ]);
+  assert.ok(rows[0].url.startsWith('https://trends.google.com/trends/explore?'));
+  assert.throws(() => googleTrendingPage('<html/>', 'US', []), /unreadable trends page/);
+
+  // Ambiguous Tottenham RSS story must not leak as San Antonio Spurs
+  const spursSoccer = '<item><title>richarlison</title><ht:approx_traffic>100+</ht:approx_traffic><ht:news_item><ht:news_item_title>Richarlison leaves Spurs in £10m deal</ht:news_item_title><ht:news_item_url>https://example.org/football</ht:news_item_url></ht:news_item></item>';
+  assert.deepEqual(googleSearches(spursSoccer, 'NG', []), []);
+
+  // Jev disambiguates remaining ambiguous page terms (e.g. "heat game" without full franchise in related)
+  const ambigPage = [null, [
+    ['heat game', null, 'US', [1], null, null, 1000, null, 200, ['heat game tonight'], [17], [], 'heat game'],
+    ['heat wave', null, 'US', [1], null, null, 5000, null, 200, ['weather forecast'], [10], [], 'heat wave'],
+  ]];
+  const ambigHtml = `<script>AF_initDataCallback({key: 'ds:0', hash: '1', data:${JSON.stringify(ambigPage)}, sideChannel: {}});</script>`;
+  const rescued = await disambiguateTrendsPage(ambigHtml, 'US', [], {
+    jevAsk: async (_s, qs) => ({
+      model: 'jev-1.16',
+      answers: Object.fromEntries(Object.entries(qs).map(([k, q]) => [k, { type: 'noul', noul: /heat game/i.test(q.instructions.term) ? 0.95 : 0.05 }])),
+    }),
+  });
+  assert.deepEqual(rescued.map(r => r.term), ['heat game']);
+
+  // Merging preserves RSS article links/headlines and sorts highest traffic & active first
+  const merged = mergeGoogleSearches(
+    [{ market: 'US', term: 'rockets vs lakers', traffic: '500+', about: 'Lakers edge Rockets in OT', url: 'https://espn.example/recap' }],
+    [
+      { market: 'US', term: 'rockets vs lakers', traffic: '200K+', about: '+1,000%', url: 'https://trends.google.com/trends/explore?date=now%201-d&geo=US&q=rockets' },
+      { market: 'US', term: 'lebron james birthday', traffic: '200K+', about: 'Active · +400%', url: 'https://trends.google.com/trends/explore?date=now%201-d&geo=US&q=lebron' },
+      { market: 'PH', term: 'lakers vs rockets', traffic: '50K+', about: 'Active', url: 'https://trends.google.com/trends/explore?date=now%201-d&geo=PH&q=lakers' },
+    ],
+  );
+  assert.deepEqual(merged.map(r => [r.market, r.term, r.traffic, r.url]), [
+    ['US', 'lebron james birthday', '200K+', 'https://trends.google.com/trends/explore?date=now%201-d&geo=US&q=lebron'],
+    ['US', 'rockets vs lakers', '200K+', 'https://espn.example/recap'],
+    ['PH', 'lakers vs rockets', '50K+', 'https://trends.google.com/trends/explore?date=now%201-d&geo=PH&q=lakers'],
+  ]);
+  assert.equal(merged[1].about, 'Lakers edge Rockets in OT');
+});
+
+test('attention pulls 24h core markets alongside RSS, caches for 30 minutes, and stops hammering on HTTP 429', async t => {
+  const mkPage = term => `<script>AF_initDataCallback({key:'ds:0',hash:'1',data:${JSON.stringify([null, [[term, null, 'US', [1], null, null, 200000, null, 400, [term], [17], [], term]]])},sideChannel:{}});</script>`;
+  let pageCalls = 0, mode = 'ok';
+  t.mock.method(globalThis, 'fetch', async url => {
+    const u = String(url);
+    if (u.includes('trends.google.com/trending?')) {
+      pageCalls++;
+      if (mode === '429') return new Response('rate limited', { status: 429 });
+      const geo = new URL(u).searchParams.get('geo');
+      return new Response(mkPage(geo === 'US' ? 'rockets vs lakers' : 'lakers vs rockets'));
+    }
+    if (u.includes('trends.google.com/trending/rss')) return new Response('<rss><channel><item><title>weather</title></item></channel></rss>');
+    return new Response('', { status: 403 });
+  });
+  // First pull fetches the 5 core 24h pages even when RSS has zero NBA items
+  const first = await attention([], null);
+  assert.equal(pageCalls, 5);
+  assert.deepEqual(first.pageMarkets, ['US', 'CA', 'PH', 'AU', 'GB']);
+  assert.equal(first.searches.length, 5);
+  assert.equal(first.searches[0].market, 'US');
+  assert.equal(first.searches[0].term, 'rockets vs lakers');
+  assert.equal(first.markets.length, 36);
+
+  // Immediate repeat pull reuses the 30-minute core-page cache with zero extra HTML fetches
+  const second = await attention([], first);
+  assert.equal(pageCalls, 5);
+  assert.equal(second.searches.length, 5);
+
+  // Stale pull (>30m, <6h) hitting HTTP 429 trips circuit breaker and reuses cached 24h searches
+  mode = '429';
+  const stalePrev = { ...first, pageFetchedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString() };
+  const third = await attention([], stalePrev);
+  assert.ok(pageCalls <= 7, 'circuit breaker stops hammering remaining core markets on 429');
+  assert.equal(third.searches.length, 5);
+
+  // Cold pull hitting HTTP 429 with no cache reports rate limit honestly instead of faking data
+  pageCalls = 0;
+  const cold = await attention([], null);
+  assert.ok(pageCalls <= 2);
+  assert.deepEqual(cold.searches, []);
+  assert.ok(cold.errors.includes('Google Trends 24h rate-limited'));
 });
 
 test('social samples count authors once per entity without saving account IDs or post text', () => {
@@ -235,4 +338,13 @@ test('different On SI team pages count as one outlet for a trend', async t => {
   assert.equal(stories, 3);
   assert.equal(outlets, 2);
   assert.deepEqual(topics.find(t => t.name === 'Celtics').sources, ['On SI', 'CelticsBlog']);
+});
+
+test('a Trends pull keeps searches honest and empty when Google Trends is unavailable', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+  const date = '2026-12-27', published = new Date().toISOString();
+  db.setSnapshot('news', date, { items: [{ source: 'A', title: 'Lakers win', summary: 'Lakers beat Celtics', url: 'https://test.example/a', published }] });
+  const trends = await buildTrends(date);
+  assert.deepEqual(trends.searches, []);
+  assert.ok(trends.topics.some(x => x.name === 'Lakers'));
 });
