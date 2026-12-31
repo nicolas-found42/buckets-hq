@@ -19,3 +19,21 @@ export const sections = {
   'Lineage':['Foil','Mentor','Running mate','Descendants'],
 };
 export const categories = ['Books & biographies','Press & oral history','Broadcast & audio','Statistics & primary data'];
+
+// The same decision governs rendering and export. Old checks were performed
+// against pooled sources, so they cannot establish passage-level support.
+export function evidenceStatus(fact) {
+  if (!fact || fact.offlineFallback) return 'Context';
+  const check = fact.jevCheck;
+  if (check?.verdict === 'contradicts') return 'Contradicted';
+  if (check?.verdict === 'unsupported' || fact.quoteUnmatchedInCorpus) return 'Unsupported';
+  if (check?.verdict === 'partial') return 'Partial';
+  if (!fact.autoPopulated) return 'Reference';
+  if (check?.verdict !== 'supports' || !check.excerpt || !fact.url ||
+      check.verbatim !== Boolean(fact.verbatim) || check.url !== fact.url || check.statement !== statement(fact)) return 'Pending';
+  return 'Verified';
+}
+
+export function statement(fact) {
+  return [fact.text, fact.speaker, fact.detail, fact.evidence].filter(Boolean).join(' · ');
+}
