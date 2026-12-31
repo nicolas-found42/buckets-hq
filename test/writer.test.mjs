@@ -78,6 +78,30 @@ test('overlap keeps the first writer and runs the rest in order, even after a fa
   assert.equal((await store.listIdeas()).find(i => i.id === first.id).status, 'used');
 });
 
+test('profile research reaches a controlled writer and a correction stops reuse', async () => {
+  const { db } = await import('./helper.mjs');
+  const { profileStories, saveStory } = await import('../lib/player-stories.mjs');
+  const profileKey='person:321', playerName='Test Guard';
+  const fact={text:'He worked on his weak hand.',autoPopulated:true,url:'https://example.org/interview'};
+  fact.jevCheck={verdict:'supports',statement:fact.text,url:fact.url,verbatim:false,excerpt:'He worked on his weak hand before breakfast.'};
+  const record={profileKey,playerName,profile:{name:playerName,found:true,terminal:{ref:{facts:{Training:fact}}}}};
+  db.savePlayerProfile(record);
+  const [card]=await profileStories(profileKey);
+  const idea=await saveStory(profileKey,card.id);
+  const input={id:idea.id,writer:'codex',date:'2099-01-01'};
+  const {key}=await api(input);
+  try {
+    const brief=await prompt(key);
+    assert.match(brief,/before breakfast/);
+    assert.match(brief,/example.org\/interview/);
+  } finally { release(key); }
+  await until(q=>!q.running);
+  await store.updateIdea(idea.id,{status:'new'},{allowUsed:true});
+  fact.jevCheck.verdict='contradicts';
+  db.savePlayerProfile(record);
+  await assert.rejects(api(input),/research changed/);
+});
+
 test('regeneration uses the original idea, includes the saved draft only with feedback and leaves it intact', async () => {
   const idea = await store.addIdea({ title: 'Original idea', body: 'Initial detail' });
   const post = await draft({ idea: idea.id, caption: 'Specific old caption', title: 'Earlier title' });
