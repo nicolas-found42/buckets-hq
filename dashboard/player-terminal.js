@@ -112,7 +112,7 @@ function identity(p,regular) {
     <div class="pt-saved-bar">
       <span class="pt-saved-pill">${esc(savedLabel)}</span>
       <button type="button" data-action="update-profile" title="Check for new games or news and update only what changed">Update profile</button>
-      <button type="button" class="plain" data-action="rebuild-profile" title="Re-run all sources and regenerate every section from scratch">Full rebuild</button>
+      <button type="button" class="plain" data-action="rebuild-profile" title="Search again and rewrite every section using saved and new research">Full rebuild</button>
       ${failedSections.length ? `<button type="button" class="main" data-action="retry-all-failed">Retry ${failedSections.length} timed-out ${failedSections.length === 1 ? 'section' : 'sections'}</button>` : ''}
     </div></div><div>
     <div>${esc(vital)}</div><div>${esc(join([b.height || formatInches(meta.height_inches),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.position || meta.primary_position,b.shoots && b.shoots+' hand']))}</div>
@@ -256,18 +256,26 @@ function signatures(p,regular,index) {
     ${index.slots('Craft', 'impact_craft')}`;
 }
 
-function cockpit(c, p) {
+function cockpit(c, p, lens, refining) {
   const peer=tone(c.items.filter(m=>m.voice==='Peer')), press=tone(c.items.filter(m=>m.voice==='Press'));
   const self=tone(c.items.filter(m=>m.voice==='Self'));
   const jevCount = c.items.filter(m => m.jevScored).length;
-  return `<div class="pt-grid pt-three">${fact('Net tone',signed(c.net),'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
+  const saved = p.terminal.mentions;
+  const added = p.terminal.updateSummary?.mode === 'tone' ? p.terminal.updateSummary.newArticles : null;
+  const outcome = added == null ? '' : added ? `Added ${added}` :
+    p.terminal.updateSummary.searchUnavailable ? 'Web search unavailable · Try again' : 'No new stories';
+  const summary = refining ? 'Searching for interviews, broadcasts, news and fan discussions…'
+    : join([outcome, `${c.n} in ${lens}`, `${saved.length} saved`]);
+  return `<div class="pt-line pt-refine"><span role="status">${esc(summary)}</span>
+      <button type="button" data-action="refine-tone" title="Search all years for more coverage and keep every saved story" ${refining ? 'disabled' : ''}>${refining ? 'Refining…' : 'Refine'}</button></div>
+    <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
     <p>${c.classified} of ${c.n} classified (${toneWord(c.net)}) · ${num(c.share,2)}% of indexed player mentions</p>
     <div class="pt-bar">${c.mix.map((v,i)=>fill(v,chartColors[i])).join('')}</div>
     <div class="pt-grid">${axes.map((a,i)=>`<div style="color:${chartColors[i]}">${a} ${num(c.mix[i])}%</div>`).join('')}</div>
     ${heading('Source split · share / net')}
     ${tiers.map((t,i)=>{
       const items=c.items.filter(m=>m.tier===t);
-      return `<div class="pt-line"><span>${t} · ${['Press & wire','Peer & coach','Broadcast & longform','Public discussion'][i]}</span><b>${num(ratio(items.length,c.n,100))}% / ${signed(tone(items).net)}</b></div>`;
+      return `<div class="pt-line"><span>${t} · ${['Press & wire','Peer & coach','Broadcast & longform','Public discussion'][i]} <small>· ${saved.filter(m=>m.tier===t).length} saved</small></span><b>${num(ratio(items.length,c.n,100))}% / ${signed(tone(items).net)}</b></div>`;
     }).join('')}
     <p>Self ${signed(self.net)} · Press/public ${signed(press.net)} · Peer ${signed(peer.net)}</p>
     <small>${peer.net!=null && press.net!=null?'Peer coverage differs by '+signed(peer.net-press.net)+' points.':'Voice split reflects currently indexed coverage.'} ${jevCount ? `Tone classified across ${jevCount} stories by Jev.` : 'Neutral wire notices stay unclassified.'}</small>`;
@@ -497,6 +505,11 @@ function archive(p,index) {
     </div><p>${esc(join([hofLine,...p.bio.accolades]))}</p>
     <details><summary>Series and MVP ballots</summary>${stats.series.map(s=>`<p>${esc(join([s.yr,s.team,'vs '+s.opponent,s.stage,s.result || s.games+' appearances']))}</p>`).join('')}
     ${votes.map(v=>`<p>${v.yr} · #${v.place} · ${num(v.share,3)} share</p>`).join('')}</details>
+    ${p.terminal.earlier?.length ? `<details><summary>Earlier findings (${p.terminal.earlier.length})</summary>
+      <p>Previous versions of profile notes. See the sections above for the latest interpretation.</p>
+      ${p.terminal.earlier.map(({label,value}) => `<p><b>${esc(label)}</b> · ${esc(typeof value === 'string' ? value :
+        join([value.text,value.detail,value.evidence,value.headline,value.story,value.whoIsPeer,value.inCommon,value.differences]))}
+        ${value.url ? link(value.url,value.title || 'Source') : ''}</p>`).join('')}</details>` : ''}
     ${heading('Source vault')}<p>${esc(join(status))} · ${esc(p.sourcesConsulted.filter(s=>s.hits).map(s=>s.name).join(' · '))}</p>
     ${pipelineNote ? `<p class="pt-pipeline-note">${esc(pipelineNote)}</p>` : ''}
     <p>${warehouse?'NBA Warehouse · '+esc(stats.through)+' · season totals, team and game logs, award votes and transactions.':'Warehouse unavailable. Coverage limited to accessible sources.'}
@@ -523,7 +536,10 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
   };
   // Default to 30D if active player has rich 30-day mentions, otherwise Full lifecycle so historical players immediately show their story!
   const init30 = pulse(p.terminal, '30D');
-  if (init30.n >= 5) s.lens = '30D';
+  if (lenses.includes(hooks.lens)) s.lens = hooks.lens;
+  else if (p.terminal.state === 'ACTIVE' && init30.n >= 5) s.lens = '30D';
+  if (s.lens === 'Career') s.span = 'Career';
+  let refining = false;
 
   function renderShell() {
     const t = p.terminal, regular = ledgerRows(t.stats.lines, 'Regular', 'Seasons');
@@ -569,7 +585,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
         el('[data-lens]').innerHTML = buttons('Time lens', 'lens', lenses, s.lens);
         el('[data-confidence]').textContent = join([current.confidence, 'n=' + current.n, current.comparison]);
         el('.pt-kpi').innerHTML = ticker(p, regular, current);
-        part('TONE').innerHTML = cockpit(current, p);
+        part('TONE').innerHTML = cockpit(current, p, s.lens, refining);
         part('TREND').innerHTML = trends(current, p);
       }
       part('NET').innerHTML = network(p, current, index, s.selectedPeer, ideaBtn);
@@ -602,7 +618,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
       name: p.name,
       section: sectionKey,
     }));
-    if (res?.profile) {
+    if (root.isConnected && res?.profile) {
       p = res.profile;
       renderShell();
       root = out.firstElementChild;
@@ -621,12 +637,30 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
         button.closest('.pt-notice')?.remove();
         return;
       }
+      if (button.dataset.action === 'refine-tone') {
+        if (refining) return;
+        refining = true;
+        part('TONE').innerHTML = cockpit(current, p, s.lens, true);
+        const query = new URLSearchParams(p.personId == null ? { name: p.name } : { id: p.personId });
+        const result = await act(null, () => api('player/profile?terminal=1&refine=tone&' + query));
+        refining = false;
+        if (!root.isConnected) return;
+        if (result?.terminal) {
+          p = result;
+          renderShell();
+          root = out.firstElementChild;
+          bindEvents();
+          draw();
+        } else part('TONE').innerHTML = cockpit(current, p, s.lens, false);
+        el('[data-action="refine-tone"]').focus({ preventScroll: true });
+        return;
+      }
       if (button.dataset.action === 'update-profile') {
-        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: false });
+        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: false, lens: s.lens });
         return;
       }
       if (button.dataset.action === 'rebuild-profile') {
-        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: true });
+        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: true, lens: s.lens });
         return;
       }
       if (button.dataset.action === 'retry-all-failed') {

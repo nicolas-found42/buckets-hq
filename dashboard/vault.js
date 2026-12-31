@@ -422,7 +422,7 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           } catch { /* non-fatal */ }
         };
 
-        const runLookup = async (playerName, id, { refresh = false, rebuild = false } = {}) => {
+        const runLookup = async (playerName, id, { refresh = false, rebuild = false, lens } = {}) => {
           const mySeq = ++seq;
           activeAbort?.abort();
           activeAbort = new AbortController();
@@ -450,11 +450,12 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           if (!res) {
             out.innerHTML = `<div class="pt-retry-box" role="alert"><div><b>Could not finish loading ${esc(playerName)}</b><p>${esc(errMsg || 'Please try again.')}</p></div><button type="button" class="main" id="vp-retry-load">Try again</button></div>`;
             const retryBtn = $('#vp-retry-load', out);
-            if (retryBtn) retryBtn.onclick = () => runLookup(playerName, id, { refresh, rebuild });
+            if (retryBtn) retryBtn.onclick = () => runLookup(playerName, id, { refresh, rebuild, lens });
             return;
           }
           if (!res.found) { out.textContent = 'Player not found. Try a full name or a nickname like T-Mac.'; return; }
           mountTerminal(out, res, ideaBtn, {
+            lens,
             onRefresh: (n, pid, opts) => runLookup(n, pid, opts),
             onOpenPlayer: (n, pid) => {
               input.value = n;

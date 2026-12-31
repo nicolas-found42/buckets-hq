@@ -73,6 +73,9 @@ test('rolling windows keep late coverage separate from a retired career and coll
   assert.equal(recent.comparison,'lifecycle baseline');
   assert.equal(pulse(data,'Career').n,1);
   assert.equal(pulse(data,'Full lifecycle').n,2);
+  const laterDebut = { ...data, start: 2004 };
+  assert.equal(pulse(laterDebut,'Full lifecycle').n,2);
+  assert.equal(pulse(laterDebut,'Career').n,0);
   assert.deepEqual([0,19,20,99,100].map(confidence),['LOW','LOW','MED','MED','HIGH']);
   assert.equal(classify('wins but criticized').mix.reduce((a,b)=>a+b),100);
   assert.equal(classify('Practice report').net,null);
@@ -561,3 +564,138 @@ test('concurrent section retries merge atomically and preserved facts are never 
   assert.equal(finalSaved.profile.terminal.ref.facts['Signature move'].text, preservedText);
   assert.equal(finalSaved.profile.terminal.ref.facts['Signature move'].url, preservedUrl);
 });
+
+test('Refine, retry, update and full rebuild keep the cumulative source split in SQLite', async t => {
+  const pid = 980099;
+  const name = 'Test Wing';
+  const day = '2023-12-01';
+  let partial = false;
+  setWarehouseRunner(async action => {
+    if (action === 'status') return { available: true };
+    if (action === 'player_dossier') return { found: true, player: { name, personId: pid, fromYear: 2001 } };
+    if (action === 'player_ledger') return {
+      stints: partial ? [{ ...stint, g: 1 }] : [stint, { ...stint, yr: 2002 }],
+      comps: partial ? [] : [{ pid: 77, player: 'Original Peer', similarity: 70 }],
+    };
+  });
+  t.after(() => {
+    setWarehouseRunner(null);
+    setProfileLlmRunner(null);
+    db.deleteSavedPlayerProfile('person:' + pid);
+    db.deleteSnapshot('news', day);
+  });
+  const items = ['News', 'Teammate', 'Podcast'].map((section, i) => ({
+    title: name + ' in ' + section, section, url: 'https://example.org/wing/' + i,
+    published: day, summary: 'A detailed account of the season.',
+  }));
+  db.setSnapshot('news', day, { items });
+  const offline = { allowExternal: false, includeBref: false };
+  const first = await terminalProfile(pid, offline);
+  assert.deepEqual(first.terminal.mentions.map(m => m.tier), ['T1', 'T2', 'T3']);
+  const saved = db.getSavedPlayerProfile(pid);
+  const original = saved.profile.terminal;
+  original.mentions[1].jevScored = true;
+  original.mentions[1].net = 37;
+  original.peerStories['Original Peer'] = { inCommon: 'Detailed earlier comparison' };
+  original.ref.facts.Tactics = { text: 'Earlier reading', url: 'https://example.org/old', title: 'Old source' };
+  db.savePlayerProfile(saved);
+
+  // A rolling feed drops two pages and reprints the interview without metadata.
+  db.setSnapshot('news', day, { items: [{ ...items[1], section: '', summary: '' }] });
+  partial = true;
+  const queries = [];
+  const refine = results => terminalProfile(pid, {
+    refineTone: true, allowExternal: true,
+    reader: async () => { throw Error('provider down'); },
+    searchWeb: async (q, opts) => { queries.push([q,opts.afterDate]); return { results }; },
+  });
+  const discussion = { title: name + ' fan debate', url: 'https://www.reddit.com/r/nba/comments/demo', date: day };
+  const leads = Array.from({ length: 16 }, (_,i) => ({ title: name + ' feature ' + i, url: 'https://example.org/feature/' + i }));
+  const [more, again] = await Promise.all([refine([discussion, ...leads]), refine([{ ...discussion, url: discussion.url + '/' }])]);
+  assert.equal(queries.length, 8);
+  assert.ok(queries.every(([,after]) => !after));
+  assert.equal(more.terminal.updateSummary.newArticles, 1);
+  assert.equal(again.terminal.updateSummary.newArticles, 0);
+  assert.deepEqual(again.terminal.census, more.terminal.census);
+  assert.deepEqual(again.terminal.ref.facts, original.ref.facts);
+  assert.deepEqual(again.terminal.pendingNews, ['W4']);
+  const failure = await terminalProfile(pid, { ...offline, refineTone: true, jevAsk: async () => ({ answers: {} }) });
+  assert.equal(failure.terminal.updateSummary.searchUnavailable, true);
+  assert.deepEqual(failure.terminal.mentions, again.terminal.mentions);
+  assert.deepEqual(failure.terminal.pendingNews, ['W4']);
+  const update = await terminalProfile(pid, { ...offline, refresh: true });
+  assert.ok(update.terminal.updateSummary.sectionsUpdated.includes('narrative_comentions'));
+  assert.equal(update.terminal.updateSummary.newGames, 0);
+  assert.equal(update.terminal.stats.lines.length, 2);
+  assert.equal(update.terminal.stats.lines[0].g, stint.g);
+  assert.equal(update.terminal.stats.comps[0].player, 'Original Peer');
+  assert.deepEqual(update.terminal.pendingNews, []);
+  assert.ok((await terminalProfile(pid, { ...offline, refresh: true })).terminal.updateSummary.upToDate);
+
+  setProfileLlmRunner(async () => ({ data: { slots: { Tactics: { text: 'New interpretation', sourceId: 'S1' } } } }));
+  const retry = await retryProfileSection({ personId: pid, section: 'impact_craft' },
+    { ...offline, jevAsk: async () => { throw Error('offline'); } });
+  assert.equal(retry.profile.terminal.ref.facts.Tactics.text, 'New interpretation');
+  setProfileLlmRunner(null);
+  await terminalProfile(pid, { ...offline, rebuild: true });
+  const reopened = await terminalProfile(pid, offline);
+  const end = reopened.terminal;
+  assert.equal(end.persistence.fromCache, true);
+  assert.equal(end.persistence.lastNewsDate, day);
+  assert.deepEqual(end.mentions.map(m => m.tier), ['T1', 'T2', 'T3', 'T4']);
+  assert.equal(end.mentions[1].net, 37);
+  assert.equal(end.mentions[1].summary, items[1].summary);
+  assert.equal(end.mentions[1].jevScored, true);
+  assert.equal(end.peerStories['Original Peer'].inCommon, 'Detailed earlier comparison');
+  assert.equal(end.ref.facts.Tactics.text, 'New interpretation');
+  assert.equal(end.earlier.find(f => f.label === 'Tactics').value.url, 'https://example.org/old');
+  assert.deepEqual(end.census, again.terminal.census);
+  assert.ok(leads.every(r => end.discovery.some(d => d.url === r.url)));
+  assert.equal(reopened.news.local.length, 3);
+});
+
+for (const mode of ['refresh', 'rebuild']) {
+  test(`${mode} clears a departed player's current roster and refreshes offline facts`, async t => {
+    const personId = mode === 'refresh' ? 980100 : 980101;
+    const name = 'Former Guard';
+    let games = 10;
+    setWarehouseRunner(async action => {
+      if (action === 'status') return { available: true };
+      if (action === 'player_dossier') return {
+        found: true, player: { name, personId, fromYear: 2000, toYear: 2001 },
+        career: { Regular: { games, ppg: 10, rpg: 2, apg: 4 } },
+      };
+      if (action === 'player_ledger') return { stints: [{ ...stint, g: games, pts: games * 10 }] };
+    });
+    t.after(() => {
+      setWarehouseRunner(null);
+      db.deleteSavedPlayerProfile('person:' + personId);
+    });
+    const load = (players, options) => terminalProfile(personId, {
+      allowExternal: false, includeBref: false, corpora: { roster: { players } }, ...options,
+    });
+    const roster = [{ name, team: 'Atlanta Hawks', jersey: '9' }];
+    const first = await load(roster);
+    assert.equal(first.terminal.state, 'ACTIVE');
+    assert.match(first.terminal.ref.facts.Habits.text, /10 regular-season games/);
+    const saved = db.getSavedPlayerProfile(personId);
+    const authored = { text: 'Scouted as a passer', url: 'https://example.org/scout', title: 'Scouting report' };
+    saved.profile.terminal.ref.facts.Tactics = authored;
+    db.savePlayerProfile(saved);
+    const unavailable = await load(undefined, { [mode]: true });
+    assert.equal(unavailable.bio.currentTeam, 'Atlanta Hawks');
+    games = 11;
+    const updated = await load(roster, { [mode]: true });
+    assert.match(updated.terminal.ref.facts.Habits.text, /11 regular-season games/);
+    assert.ok(updated.terminal.earlier.some(f => f.label === 'Habits' && f.value.text === first.terminal.ref.facts.Habits.text));
+    await load([], { [mode]: true });
+    const reopened = await terminalProfile(personId);
+    assert.equal(reopened.league.roster, null);
+    assert.deepEqual(reopened.league.rosterHistory, [first.league.roster]);
+    assert.equal(reopened.bio.currentTeam, null);
+    assert.equal(reopened.bio.currentJersey, null);
+    assert.equal(reopened.terminal.state, 'RETIRED');
+    assert.doesNotMatch(reopened.terminal.ref.facts.Ventures.text, /Atlanta Hawks/);
+    assert.deepEqual(reopened.terminal.ref.facts.Tactics, authored);
+  });
+}

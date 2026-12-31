@@ -270,6 +270,7 @@ const routes = {
     const target = id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name');
     if (q.get('terminal') === '1') {
       return terminalProfile(target, {
+        refineTone: q.get('refine') === 'tone',
         refresh: q.get('refresh') === '1',
         rebuild: q.get('rebuild') === '1',
       });
