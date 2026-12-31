@@ -167,3 +167,39 @@ test('an unrelated new season and an additional review do not strand saved resea
   persist();
   assert.throws(()=>storyBrief(old.find(i=>i.title.includes('went from'))),{code:409});
 });
+
+test('a game pitch survives five better scores only while the underlying regular season log confirms it',async t=>{
+  const {setWarehouseRunner}=await import('../lib/warehouse.mjs');
+  const {terminalProfile}=await import('../lib/player-terminal.mjs');
+  const pid=498, profileKey='person:'+pid;
+  const game={gameId:'g1',date:'1974-01-01',pts:51,team:'Team A',opponent:'Team B',brefUrl:'https://example.org/game1'};
+  const leaders=Array.from({length:5},(_,i)=>({...game,gameId:'g'+(i+2),date:'1974-01-0'+(i+2),pts:60-i,brefUrl:'https://example.org/game'+(i+2)}));
+  let highs=[game], log={...game,scope:'Regular',yr:1974,tm:'AAA',opponent:'BBB',opponentName:game.opponent};
+  setWarehouseRunner(async action=>{
+    if (action==='status') return {available:true};
+    if (action==='player_dossier') return {found:true,player:{name,personId:pid,fromYear:1971,toYear:1980},
+      career:{Regular:{games:highs.length+1}},regularHighs:highs};
+    if (action==='player_ledger') return {games:[log],stints:[],names:[]};
+  });
+  t.after(()=>setWarehouseRunner(null));
+  const refresh=()=>terminalProfile(pid,{allowExternal:false,includeBref:false,refresh:true});
+  await refresh();
+  const card=(await profileStories(profileKey)).find(c=>c.kind==='Game story');
+  const idea=await saveStory(profileKey,card.id);
+  highs=leaders;
+  const updated=await refresh();
+  assert.ok(updated.highHistory.some(g=>g.gameId===game.gameId));
+  assert.ok(!(await profileStories(profileKey)).some(c=>c.id===card.id));
+  assert.match(storyBrief(idea),/51 points/);
+  assert.equal((await saveStory(profileKey,card.id)).id,idea.id);
+  const original=log;
+  for (const patch of [{pts:48},{gameId:'other'},{scope:'Playoffs'},{opponentName:'Team C'},{date:'1974-01-10'},{pts:null}]) {
+    log={...original,...patch};
+    await refresh();
+    assert.throws(()=>storyBrief(idea),{code:409});
+  }
+  log=original;
+  highs=[{...game,pts:50},...leaders.slice(0,4)];
+  await refresh();
+  assert.throws(()=>storyBrief(idea),{code:409});
+});

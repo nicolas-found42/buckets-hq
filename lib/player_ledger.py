@@ -240,7 +240,9 @@ def frequent_connections(con, pid):
 def player_ledger(con, real, params):
     pid = int(params['personId'])
     games = rows(con, """
-      SELECT g.season_start+1 yr, g.game_date::VARCHAR AS date, g.season_type AS scope,
+      SELECT g.game_id AS "gameId", g.season_start+1 yr, g.game_date::VARCHAR AS date, g.season_type AS scope,
+             coalesce(t.season_team_name,tp.display_name) AS team,
+             coalesce(o.season_team_name,op.display_name) AS "opponentName",
              coalesce(b.source_key,t.season_abbreviation, t.season_team_name, p.team_id::VARCHAR) tm,
              p.team_id franchise, coalesce(o.season_abbreviation,o.season_team_name) opponent,
              p.opponent_team_id rival, g.game_label stage, p.is_win won,
@@ -250,6 +252,8 @@ def player_ledger(con, real, params):
       LEFT JOIN (SELECT team_id,season_end_year,min(source_key) source_key FROM core.team_source_id
                  WHERE source_system='basketball_reference' AND league IN ('NBA','BAA') GROUP BY 1,2) b
         ON b.team_id=p.team_id AND b.season_end_year=g.season_start+1
+      LEFT JOIN core.dim_team tp ON tp.team_id=p.team_id
+      LEFT JOIN core.dim_team op ON op.team_id=p.opponent_team_id
       LEFT JOIN core.game_team_labels t ON t.game_id=g.game_id AND t.team_id=p.team_id
       LEFT JOIN core.game_team_labels o ON o.game_id=g.game_id AND o.team_id=p.opponent_team_id
       WHERE p.person_id=? AND g.season_type IN ('Regular','Playoffs')
