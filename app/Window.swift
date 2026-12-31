@@ -9,8 +9,10 @@ import WebKit
 
     init(_ hq: HQ) {
         self.hq = hq
-        let c = WKWebViewConfiguration(); c.mediaTypesRequiringUserActionForPlayback = []; c.preferences.isElementFullscreenEnabled = true; c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        let c = WKWebViewConfiguration(); c.mediaTypesRequiringUserActionForPlayback = []; c.preferences.isElementFullscreenEnabled = true; c.preferences.inactiveSchedulingPolicy = .none; c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        Self.keepRunningInBackground(preferences: c.preferences)
         web = WKWebView(frame: .zero, configuration: c); web.allowsBackForwardNavigationGestures = true; web.isInspectable = true
+        Self.disableOcclusionDetection(on: web)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         cover = NSHostingView(rootView: Cover(hq: hq)); super.init()
         window.title = "Buckets HQ"; window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 420, height: 480); window.appearance = NSAppearance(named: .aqua) // the dashboard is light only
@@ -25,11 +27,29 @@ import WebKit
     func show() { window.makeKeyAndOrderFront(nil); NSApp.activate() }
     func go(_ hash: String) { show(); if web.url == nil { load(hash) } else { web.evaluateJavaScript("location.hash = '\(hash)'") } }
     func load(_ hash: String = "") { page = hq.info?.page ?? 0; web.load(URLRequest(url: URL(string: hash, relativeTo: hq.home) ?? hq.home)) }
-    /// Shows new page code, unless that would lose something you're typing.
+    /// Shows new page code, unless work is in flight or that would lose something you're typing.
     func freshen() {
-        guard hq.phase == .running, let now = hq.info?.page else { return }
+        guard hq.phase == .running, let info = hq.info, !info.isWorking else { return }
+        let now = info.page
         guard web.url != nil, web.url?.port == hq.port else { load(); return }; guard now != page else { return }
         web.evaluateJavaScript("window.hqSafe ? window.hqSafe() : true") { [weak self] safe, _ in if safe as? Bool != false { self?.page = now; self?.web.reload() } }
+    }
+    /// Prevent macOS WebKit from suspending or throttling background idea generation, polling, and streams when another app covers this window.
+    private static func keepRunningInBackground(preferences: WKPreferences) {
+        for (selector, key) in [
+            ("_setPageVisibilityBasedProcessSuppressionEnabled:", "pageVisibilityBasedProcessSuppressionEnabled"),
+            ("_setHiddenPageDOMTimerThrottlingEnabled:", "hiddenPageDOMTimerThrottlingEnabled"),
+            ("_setHiddenPageDOMTimerThrottlingAutoIncreases:", "hiddenPageDOMTimerThrottlingAutoIncreases"),
+        ] {
+            if preferences.responds(to: NSSelectorFromString(selector)) {
+                preferences.setValue(false, forKey: key)
+            }
+        }
+    }
+    private static func disableOcclusionDetection(on webView: WKWebView) {
+        if webView.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
+            webView.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+        }
     }
     @objc func reload() { if web.url == nil { load() } else { page = hq.info?.page ?? page; web.reload() } }
     @objc func back() { web.goBack() }

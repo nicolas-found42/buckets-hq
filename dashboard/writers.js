@@ -87,7 +87,11 @@ function shortModelLabel(writer, model) {
   return writer === 'opencode-go' ? model.replace(/^opencode-go\//, '') : model;
 }
 
-function fillWriters(select, catalog, { selected = '', includeBlank = false, blankLabel = 'Choose before running', disableMissing = false, available = null } = {}) {
+function syncDefaultSelected(select) {
+  for (const o of select.options) o.defaultSelected = o.value === select.value;
+}
+
+function fillWriters(select, catalog, { selected = '', includeBlank = false, blankLabel = 'Choose before running', disableMissing = false, available = null, markDefault = false } = {}) {
   const list = catalog?.length ? catalog : FALLBACK_CATALOG;
   const availSet = available ? new Set(available) : null;
   select.replaceChildren();
@@ -106,14 +110,16 @@ function fillWriters(select, catalog, { selected = '', includeBlank = false, bla
     const firstEnabled = [...select.options].find(o => !o.disabled);
     if (firstEnabled) select.value = firstEnabled.value;
   }
+  if (markDefault) syncDefaultSelected(select);
 }
 
-function fillModels(select, catalog, writer, selected = '', locked = false) {
+function fillModels(select, catalog, writer, selected = '', locked = false, markDefault = false) {
   select.replaceChildren();
   if (!writer) {
     select.add(new Option('Choose a writer first', ''));
     select.value = '';
     select.disabled = true;
+    if (markDefault) syncDefaultSelected(select);
     return;
   }
   const entry = (catalog || FALLBACK_CATALOG).find(x => x.id === writer);
@@ -129,6 +135,7 @@ function fillModels(select, catalog, writer, selected = '', locked = false) {
   }
   select.value = clean;
   select.disabled = locked;
+  if (markDefault) syncDefaultSelected(select);
 }
 
 /**
@@ -153,8 +160,8 @@ export function wireWriterModel(writerSelect, modelSelect, {
     return rememberPerWriter ? savedModel(w) : '';
   };
 
-  fillWriters(writerSelect, catalog, { selected: initialWriter, includeBlank, blankLabel, disableMissing, available });
-  fillModels(modelSelect, catalog, writerSelect.value, fallbackModel(writerSelect.value), writerSelect.disabled);
+  fillWriters(writerSelect, catalog, { selected: initialWriter, includeBlank, blankLabel, disableMissing, available, markDefault: true });
+  fillModels(modelSelect, catalog, writerSelect.value, fallbackModel(writerSelect.value), writerSelect.disabled, true);
 
   writerSelect.addEventListener('change', () => {
     writerDirty = true;
@@ -175,10 +182,10 @@ export function wireWriterModel(writerSelect, modelSelect, {
     if (!writerSelect.isConnected || !modelSelect.isConnected) return catalog;
     const currentWriter = writerDirty ? writerSelect.value : (initialWriter || writerSelect.value);
     const liveAvailable = available || (disableMissing ? catalog.filter(w => w.installed).map(w => w.id) : null);
-    fillWriters(writerSelect, catalog, { selected: currentWriter, includeBlank, blankLabel, disableMissing, available: liveAvailable });
+    fillWriters(writerSelect, catalog, { selected: currentWriter, includeBlank, blankLabel, disableMissing, available: liveAvailable, markDefault: !writerDirty });
     const resolvedWriter = writerSelect.value;
     const currentModel = modelDirty ? modelSelect.value : fallbackModel(resolvedWriter);
-    fillModels(modelSelect, catalog, resolvedWriter, currentModel, writerSelect.disabled);
+    fillModels(modelSelect, catalog, resolvedWriter, currentModel, writerSelect.disabled, !writerDirty && !modelDirty);
     return catalog;
   });
 

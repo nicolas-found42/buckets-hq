@@ -1,5 +1,5 @@
 import { choicesFor, genreFor, MEDIA } from '/studio/genres.mjs';
-import { $, act, api, esc, formData, href, reload, toast } from './app.js';
+import { $, act, api, esc, formData, href, reload, toast, trackBusy } from './app.js';
 import { rememberWriter, savedModel, savedWriter, wireWriterModel } from './writers.js';
 
 const PILLAR_LABELS = {
@@ -219,7 +219,7 @@ export function wireRefinement(form) {
     panel.textContent = 'Jev is consulting player profiles, News, History, Trends, Wikipedia, Web & NBA Warehouse / BRef…';
     try {
       const id = form.closest('details[data-id]')?.dataset.id || '';
-      const r = await api('ideas/triage', { ...original, ...(id && { id }) });
+      const r = await trackBusy(() => api('ideas/triage', { ...original, ...(id && { id }) }));
       if (!form.isConnected) return;
       const pillLabel = r.pillar?.choice ? (PILLAR_LABELS[r.pillar.choice] || r.pillar.choice) : '';
       const applyMeta = extractAppliedMeta(r, r.mediaReadiness);
@@ -275,7 +275,7 @@ export function wireRefinement(form) {
     rememberWriter(writer, model);
     panel.textContent = `Jev and ${name} are consulting player profiles, News, History, Trends, Wikipedia, Web & Warehouse/BRef…`;
     try {
-      const result = await api('ideas/refine', { ...original, writer, ...(model && { model }) });
+      const result = await trackBusy(() => api('ideas/refine', { ...original, writer, ...(model && { model }) }));
       if (!form.isConnected) return;
       if (JSON.stringify(original) !== JSON.stringify(formData(form))) {
         panel.textContent = 'Your idea changed. Refine again to include your edits.';

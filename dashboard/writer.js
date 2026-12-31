@@ -1,7 +1,7 @@
 import { progressPage, showProgress, tick } from './progress.js';
 import { spending, generationExtras } from './creation.js';
 // The server owns the generation queue. Closing a view only stops displaying it.
-import { $, $$, esc, api, act, toast, dialog, formData, reload, draw, leaving, live, day } from './app.js';
+import { $, $$, esc, api, act, toast, dialog, formData, reload, draw, leaving, live, day, isWorking } from './app.js';
 import { rememberWriter, retryModelFor, savedModel, savedWriter, wireWriterModel, writerName } from './writers.js';
 import { nextDay, slots } from '/studio/when.mjs';
 let job = { waiting: [], recent: [] }, checking = Promise.resolve();
@@ -86,7 +86,7 @@ async function refresh() {
   if (known && latest && latest.key !== last) {
     await reload();
     const on = location.hash.slice(1).split('/')[0];
-    if (['ideas', 'studio', 'history', 'today', ''].includes(on) && !$('#dlg').open && leaving(true) && !editing()) await draw({ keep: true });
+    if (['ideas', 'studio', 'history', 'today', ''].includes(on) && !isWorking() && !$('#dlg').open && leaving(true) && !editing()) await draw({ keep: true });
     if (latest.key !== key) toast(latest.post ? `${latest.ready ? 'Ready for review' : 'Draft needs attention'}: ${live().posts.find(x => x.id === latest.post)?.title || latest.idea.title}` : `No draft from “${latest.idea.title}”. See Generation for details.`, !latest.post);
   }
   show();
@@ -101,7 +101,8 @@ function check() {
 export function followWriter() {
   let ticks = 0;
   function poll() {
-    if (!document.hidden && (++ticks % 5 === 0 || generationCount() || $('#generation') || $('#progress:not([data-ended])'))) check();
+    const active = generationCount() || $('#generation') || $('#progress:not([data-ended])');
+    if ((!document.hidden && (++ticks % 5 === 0 || active)) || (document.hidden && generationCount() && ++ticks % 3 === 0)) check();
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   check();

@@ -8,6 +8,7 @@ import { backupLine, dailyLine, exported, missingKeys, nearDay, notices, status 
 import { GENRES } from '/studio/genres.mjs';
 import { compose } from './compose.js';
 import { ideaSummary, wireRefinement } from './refine.js';
+import { hasUnsavedFormEdits } from './form-state.js';
 const PILLAR = { meme: 'Meme', news: 'News', spotlight: 'Player spotlight', history: 'This day in history', retired: 'Retired player', city: 'Cities and courts', style: 'Sneakers and style', music: 'Music', story: 'Stories and people', talk: 'Stats and debates', other: 'Other' };
 const SERIES_LIST = ['While You Were Out', 'Wrong Number', 'The 411', 'White Pages', 'Yellow Pages', 'Unlisted', 'Collect Call', 'Busy Signal', 'Party Line', 'Long Distance', 'The Operator', 'Area Codes', 'Shoe Phone', 'Dress Code', 'Hold Music', 'Lost and Found', 'Toll Free'];
 export const pillarOptions = sel => Object.entries(PILLAR).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
@@ -457,10 +458,7 @@ export const views = {
       $$('#ideas details form', el).forEach(wireRefinement);
       $$('[data-develop], [data-make]', el).forEach(b => b.onclick = () => {
         const form = $('form', b.closest('.idea'));
-        const changed = Array.from(form.elements).some(f => f.tagName === 'SELECT'
-          ? f.value !== (Array.from(f.options).find(o => o.defaultSelected) || f.options[0])?.value
-          : 'defaultValue' in f && f.value !== f.defaultValue);
-        if (changed)
+        if (hasUnsavedFormEdits(form))
           return toast('Save your edits before developing this idea.', true);
         const id = b.dataset.develop || b.dataset.make;
         compose({ saved: live().ideas.find(i => i.id === id), draft: !!b.dataset.make });

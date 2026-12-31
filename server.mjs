@@ -50,7 +50,8 @@ import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './
 import { getPlayerProfile } from './lib/player-profile.mjs';
 import { researchSlot } from './lib/player-sources.mjs';
 import { savePlayerEvidence } from './lib/player-references.mjs';
-import { researchStatus, startResearch } from './lib/player-investigation.mjs';
+import { activeResearchCount, researchStatus, startResearch } from './lib/player-investigation.mjs';
+import { activeWorkCount, alchemistMineStatus, ideaGenerationStatus, onActivityChange, runAlchemistMine, runIdeaGeneration, trackWork } from './lib/activity.mjs';
 import { retryProfileSection, terminalProfile } from './lib/player-terminal.mjs';
 import { readBrefPage } from './lib/bref.mjs';
 import {
@@ -85,6 +86,7 @@ async function research() {
   for (const f of (await readdir(p('research'))).filter(f => f.endsWith('.md'))) { const text = await readFile(p('research', f), 'utf8'); out.push({ id: f.slice(0, -3), title: text.match(/^#\s+(.+)$/m)?.[1] || f, body: text.replace(/^#\s+.+\n+/, ''), updated: (await stat(p('research', f))).mtime }); }
   return out.sort((a, b) => b.updated - a.updated);
 }
+const isBusy = () => activeWorkCount() > 0 || activeResearchCount() > 0;
 async function state() {
   const cfg = await config(), now = today(cfg.timezone), dbPath = dbFile();
   // One damaged store only costs its own part of the page. `damaged` in the answer says which.
@@ -106,7 +108,7 @@ async function state() {
     const version = versionOf(x);
     const score = x.status !== 'draft' ? x.score :
       x.score?.version === version && x.score.inputs === reviewInputs(x) && x.export?.of === sourceOf(x) ? x.score : null;
-    return { ...x, score, material:material(x), readiness: review, version, revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check, fullCaption: captionText(x), sending: x.id === sending }; }), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
+    return { ...x, score, material:material(x), readiness: review, version, revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check, fullCaption: captionText(x), sending: x.id === sending }; }), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas: { ...(generatedIdeas || { day: now, pitches: [], dailyMix: {} }), ...ideaGenerationStatus() }, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
     plates: await allPlates(), daily, backup: saved, damaged: damaged(), missingKeys: KEYS.filter(k => !process.env[k]), outdated: codeAge() > startedWith };
 }
 /** The short version for the Mac app: what goes out next and what needs a look. */
@@ -116,7 +118,7 @@ async function appState() {
   const host = await hosting(posts, q);
   if (host.error) problems.push(host.error);
   if (posts.some(p => p.hosted?.state === 'pending')) problems.push('Keep HQ open until the hosted scheduler confirms the post.');
-  return { sending: !!progress(), writing: !!job.running, outdated: codeAge() > startedWith, page: pageAge(), timezone: cfg.timezone, paused: q.paused, every: q.every, drafts: posts.filter(x => x.status === 'draft').length, problems, line: upcoming(posts, q).map(({ post, at }) => ({ id: post.id, title: post.title, format: post.format, at, cover: cover(post), hosted: !!post.hosted, confirmed: !!post.hosted && post.hosted.state !== 'pending' })) };
+  return { sending: !!progress(), writing: !!job.running, busy: isBusy(), outdated: codeAge() > startedWith, page: pageAge(), timezone: cfg.timezone, paused: q.paused, every: q.every, drafts: posts.filter(x => x.status === 'draft').length, problems, line: upcoming(posts, q).map(({ post, at }) => ({ id: post.id, title: post.title, format: post.format, at, cover: cover(post), hosted: !!post.hosted, confirmed: !!post.hosted && post.hosted.state !== 'pending' })) };
 }
 const num = v => { if (v === '' || v === null || v === undefined) return undefined; const n = Number(String(v).replace(/,/g, '')); if (!Number.isFinite(n) || n < 0) throw fail(400, `"${v}" is not a number.`); return n; };
 const need = (v, what) => { if (!String(v ?? '').trim()) throw fail(400, `${what} is empty.`); return String(v).trim(); };
@@ -141,13 +143,21 @@ async function startPublish(id, version) {
   if (progress()) throw fail(409, 'A post is already being published.');
   const run = send(id, { version }); run.finally(() => setTimeout(beat, 3000).unref()).catch(() => { }); run.catch(() => { }); await Promise.race([run, new Promise(r => setTimeout(r, 1500))]); return progress() || job; // problems found right away come back right away
 }
+async function refreshKeepAwake() {
+  try {
+    const [line, posts, activeJob] = await Promise.all([queue(), listPosts(), writing()]);
+    const scheduled = posts.some(x => !x.hosted && (x.status === 'approved' || x.status === 'queued' && !line.paused));
+    keepAwake(scheduled || !!progress() || !!activeJob.running || isBusy());
+  } catch { /* the next beat tries again */ }
+}
+onActivityChange(() => { refreshKeepAwake(); });
 // Twice a minute: settle unclear attempts and send what is due.
 let leaving = false; // asked to stop, so no new posts
 async function beat() {
   if (looking) await looking; if (leaving) return;
   await syncHosted().catch(e => console.error(e.message));
   try { const r = await tick(send); for (const id of [...(r.sent || []), ...(r.back || [])]) console.log(`${new Date().toLocaleTimeString()} ${r.sent.includes(id) ? 'Posted' : 'Not posted'}: ${id}`); } catch (e) { console.error(e); }
-  try { const line = await queue(); keepAwake((await listPosts()).some(x => !x.hosted && (x.status === 'approved' || x.status === 'queued' && !line.paused))); } catch { /* the next beat tries again */ }
+  await refreshKeepAwake();
 }
 const day = v => { if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '') || Number.isNaN(Date.parse(v))) throw fail(400, 'Pick a date.'); return v; };
 function setLook(post, { look, ink }) {
@@ -196,24 +206,25 @@ const routes = {
   'GET /api/usage': balances,
   'GET /api/creation-settings': settings,
   'POST /api/creation-settings': saveSettings,
-  'POST /api/review': reviewDraft,
-  'POST /api/recover-execution': async ({id,ref,version}) => {
+  'POST /api/review': b => trackWork('review', () => reviewDraft(b)),
+  'POST /api/recover-execution': b => trackWork('recover-execution', async () => {
+    const { id, ref, version } = b;
     const original = await readPost(id);
     if (versionOf(original) !== version) throw fail(409,'Reopen the draft before copying.');
     const copy = await recoverExecution(original,ref);
     return { id:copy.id };
-  },
+  }),
   'POST /api/preference': compare,
   'POST /api/editorial-feedback': feedback,
   'POST /api/shelf': shelve,
   'GET /api/state': () => state(),
   'GET /api/app': () => appState(),
-  'POST /api/stop': async () => { if ((await writing()).running) throw fail(409, 'A post is being made.'); goAway(); return { ok: true }; },
+  'POST /api/stop': async () => { if ((await writing()).running || isBusy()) throw fail(409, 'Buckets HQ is still working.'); goAway(); return { ok: true }; },
   'GET /api/pages': () => pageList(),
   'GET /api/page-posts': (_, q) => findPosts(Object.fromEntries(q)),
   'POST /api/wire/link': async b => (await import('./lib/ingest.mjs')).addSocialLink(b.url, b.title),
-  'POST /api/transcript': async b => (await import('./lib/transcripts.mjs')).transcript(need(b.url, 'The wire link'), undefined, b.captions),
-  'POST /api/ingest': async () => { const { ingestAll } = await import('./lib/ingest.mjs'); const { fuel, ...r } = await single(ingestAll); return r; },
+  'POST /api/transcript': b => trackWork('transcript', async () => (await import('./lib/transcripts.mjs')).transcript(need(b.url, 'The wire link'), undefined, b.captions)),
+  'POST /api/ingest': () => trackWork('ingest', async () => { const { ingestAll } = await import('./lib/ingest.mjs'); const { fuel, ...r } = await single(ingestAll); return r; }),
   'POST /api/sync': () => syncInstagram(),
   'POST /api/look': async () => ({ found: Date.now() - Date.parse(watch.at || 0) > 45000 ? await look() : [] }),
   'GET /api/publish': () => progress() || job,
@@ -228,42 +239,42 @@ const routes = {
   'POST /api/did-not-post': b => didNotPost(b.id),
   // Moves a post to another day. Its folder keeps the first date, so nothing has to be renamed.
   'POST /api/move': b => { if (!/^\d{2}:\d{2}$/.test(b.time || '')) throw fail(400, 'Pick a time.'); return editPost(b.id, post => { if (post.status === 'posted') throw fail(409, 'This post is already on Instagram.'); unapprove(post); delete post.missed; Object.assign(post, { date: day(b.date), time: b.time }); }); },
-  'POST /api/use-clip': async b => {
+  'POST /api/use-clip': b => trackWork('use-clip', async () => {
     const file = need(b.file, 'The clip'), clip = (await listAssets()).find(a => a.file === file && a.kind === 'video'); if (!clip) throw fail(404, 'That clip isn\'t saved.');
     await editPost(b.id, post => { const s = post.slides[b.slide]; if (post.status === 'posted') throw fail(409, 'This post is already on Instagram.'); if (s?.type !== 'clip' || s.file) throw fail(409, 'That slide no longer needs a clip. The clip is saved under Clips.');
       Object.assign(s, { file, start: 0, duration: Math.max(1, Math.min(60, Math.floor((clip.duration || 12) * 10) / 10)), credit: ['free', 'unlicensed'].includes(clip.rights) ? clip.credit : '' }); unapprove(post); });
     return renderPost(b.id);
-  },
+  }),
   'GET /api/writers': async (_, q) => ({ writers: await writerCatalog({ refresh: q.get('refresh') === '1' }) }),
   'GET /api/write': async (_, q) => ({ ...await writing(q.get('key')), available: writers() }),
-  'POST /api/write': b => startWriting(b),
+  'POST /api/write': async b => { const r = await startWriting(b); refreshKeepAwake(); return r; },
   'POST /api/write/stop': b => stopWriting(b),
   'POST /api/write/writer': chooseWriter,
   'POST /api/write/next': b => makeNext(b),
   'POST /api/write/pause': b => pauseWriting(b),
-  'POST /api/ideas/develop': b => developIdea(b),
-  'POST /api/ideas/refine': b => refineIdea(b),
-  'POST /api/ideas/triage': b => triageIdea(b),
+  'POST /api/ideas/develop': b => trackWork('ideas/develop', () => developIdea(b)),
+  'POST /api/ideas/refine': b => trackWork('ideas/refine', () => refineIdea(b)),
+  'POST /api/ideas/triage': b => trackWork('ideas/triage', () => triageIdea(b)),
   'GET /api/ideas/generated': async (_, q) => {
     const d = q.get('day') || today((await config()).timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw fail(400, 'Pick a date (YYYY-MM-DD).');
-    return (await cachedGeneratedIdeas(d)) || { day: d, pitches: [], dailyMix: {}, cached: false };
+    return { ...((await cachedGeneratedIdeas(d)) || { day: d, pitches: [], dailyMix: {}, cached: false }), ...ideaGenerationStatus() };
   },
   'POST /api/ideas/generate': async b => {
     const d = b.day || today((await config()).timezone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw fail(400, 'Pick a date (YYYY-MM-DD).');
     const focus = ['all', 'live', 'warehouse', 'media', 'collisions', 'debates'].includes(b.focus) ? b.focus : 'all';
-    return generateIdeas({ dayIso: d, focus, limit: Math.min(18, Math.max(4, Number(b.limit) || 12)), useBref: b.useBref !== false });
+    return runIdeaGeneration({ day: d, focus }, () => generateIdeas({ dayIso: d, focus, limit: Math.min(18, Math.max(4, Number(b.limit) || 12)), useBref: b.useBref !== false }));
   },
   'POST /api/ideas/generated/dismiss': async b => settleIdeas({ ids: b.ids, day: today((await config()).timezone) }),
-  'POST /api/queue/check': b => checkQueue(b),
-  'POST /api/photos/scout': b => scoutMedia({ kind: 'photo', query: need(b.q, 'The search'), items: b.items || [] }),
-  'POST /api/clips/scout': b => scoutMedia({ kind: 'clip', query: need(b.q, 'The search'), items: b.items || [] }),
+  'POST /api/queue/check': b => trackWork('queue/check', () => checkQueue(b)),
+  'POST /api/photos/scout': b => trackWork('photos/scout', () => scoutMedia({ kind: 'photo', query: need(b.q, 'The search'), items: b.items || [] })),
+  'POST /api/clips/scout': b => trackWork('clips/scout', () => scoutMedia({ kind: 'clip', query: need(b.q, 'The search'), items: b.items || [] })),
   'POST /api/photos/ink': b => inkFor(need(b.file, 'The photo file'), b.cutouts, { keep: b.keep, next: b.next }).then(ink => ({ ink }), () => { throw fail(400, 'That photo can\'t be read.'); }),
-  'POST /api/photos/cutout': b => cutOut(need(b.file, 'The photo file')).catch(e => { throw fail(400, e.message); }),
-  'POST /api/photos/focus': b => autoFocusPhoto(need(b.file, 'The photo file'), { subject: b.subject || 'NBA player' }),
-  'POST /api/studio/check': b => checkStudioPost(need(b.id, 'The post id')),
-  'POST /api/comments/mine': b => mineComments({ limit: Math.min(50, Math.max(5, Number(b.limit) || 30)) }),
+  'POST /api/photos/cutout': b => trackWork('photos/cutout', () => cutOut(need(b.file, 'The photo file'))).catch(e => { throw fail(400, e.message); }),
+  'POST /api/photos/focus': b => trackWork('photos/focus', () => autoFocusPhoto(need(b.file, 'The photo file'), { subject: b.subject || 'NBA player' })),
+  'POST /api/studio/check': b => trackWork('studio/check', () => checkStudioPost(need(b.id, 'The post id'))),
+  'POST /api/comments/mine': b => trackWork('comments/mine', () => mineComments({ limit: Math.min(50, Math.max(5, Number(b.limit) || 30)) })),
   'GET /api/vault/status': async () => {
     const wh = await warehouseStatus();
     if (!wh?.available) return { available: false };
@@ -282,20 +293,20 @@ const routes = {
     const id = q.get('id');
     return playerDossier(id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name'));
   },
-  'POST /api/player/research': b => researchSlot(b.personId,b.slot),
+  'POST /api/player/research': b => trackWork('player/research', () => researchSlot(b.personId,b.slot)),
   'POST /api/player/evidence': b => savePlayerEvidence(b),
   'GET /api/player/profiles': () => ({ profiles: listSavedPlayerProfiles({ limit: 80 }) }),
   'GET /api/player/profile/stories': (_,q) => profileStories(need(q.get('key'),'Saved profile')),
   'POST /api/player/profile/stories': b => saveStory(need(b.profileKey,'Saved profile'),need(b.storyId,'Story')),
-  'POST /api/player/profile/investigate': b => startResearch(need(b.profileKey,'Saved profile')),
+  'POST /api/player/profile/investigate': b => { const r = startResearch(need(b.profileKey,'Saved profile')); refreshKeepAwake(); return r; },
   'GET /api/player/profile/investigate': (_, q) => researchStatus(need(q.get('key'),'Saved profile')),
-  'POST /api/player/profile/retry': b => retryProfileSection({
+  'POST /api/player/profile/retry': b => trackWork('player/profile/retry', () => retryProfileSection({
     profileKey: b.profileKey,
     personId: b.personId,
     name: b.name,
     section: need(b.section, 'Section'),
-  }),
-  'GET /api/player/profile': async (_, q) => {
+  })),
+  'GET /api/player/profile': (_, q) => trackWork('player/profile', async () => {
     const id = q.get('id');
     const target = id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name');
     if (q.get('terminal') === '1') {
@@ -306,7 +317,7 @@ const routes = {
       });
     }
     return getPlayerProfile(target, { refresh: q.get('refresh') === '1', includeCollisions: true });
-  },
+  }),
   'GET /api/vault/compare': async (_, q) => comparePlayers(need(q.get('a'), 'First player'), need(q.get('b'), 'Second player')),
   'GET /api/vault/game': async (_, q) => gameBoxscore({ date: day(q.get('date')), ...(q.get('team') && { team: q.get('team') }), ...(q.get('player') && { player: q.get('player') }) }),
   'GET /api/vault/records-bundle': async (_, q) => {
@@ -350,8 +361,8 @@ const routes = {
     const runId = (q.get('runId') || '').trim();
     const cached = await cachedPitches(d, { runId });
     return cached
-      ? { ...cached, options: alchemistOptions() }
-      : { day: d, pitches: [], cached: false, seen: alchemistSeenStats(), recentRuns: [], options: alchemistOptions() };
+      ? { ...cached, ...alchemistMineStatus(), options: alchemistOptions() }
+      : { day: d, pitches: [], cached: false, ...alchemistMineStatus(), seen: alchemistSeenStats(), recentRuns: [], options: alchemistOptions() };
   },
   'POST /api/vault/mine': async b => {
     const rawDay = b.day === undefined ? today((await config()).timezone).slice(5) : String(b.day || '').trim();
@@ -371,7 +382,7 @@ const routes = {
     const fromYear = parseYear(b.fromYear);
     const toYear = parseYear(b.toYear);
     const round = b.round === undefined || b.round === null || b.round === '' ? null : Math.max(0, Math.min(50, Math.trunc(Number(b.round) || 0)));
-    return mineVaultStories({
+    return runAlchemistMine(() => mineVaultStories({
       day: rawDay,
       limit: Math.min(10, Math.max(2, Number(b.limit) || 6)),
       useBref: b.useBref !== false,
@@ -387,7 +398,7 @@ const routes = {
       recordSeen: b.recordSeen !== false,
       round,
       surprise: b.surprise === true,
-    });
+    }));
   },
   'POST /api/vault/pitches/dismiss': async b => settleAlchemistPitches({ ids: b.ids, how: b.how === 'saved' ? 'saved' : 'dismissed' }),
   'POST /api/vault/pitches/reset': async () => resetAlchemistSeen(),
@@ -432,7 +443,8 @@ const routes = {
     const post = await createPost(b.date, title, () => ({ date: b.date, time: b.time || '12:00', pillar: b.pillar, format: PILLARS[b.pillar].formats[0], title, caption: '', hashtags: [], sources: [], status: 'draft', createdAt: new Date().toISOString(), look, ink, slides: [{ type: 'cover', headline: title }, { type: 'finale', headline: 'The last word' }] }));
     await renderPost(post.id); return post;
   },
-  'POST /api/cover': async ({ id, revision, mode }) => {
+  'POST /api/cover': b => trackWork('cover', async () => {
+    const { id, revision, mode } = b;
     if (!['craft', 'studio', 'build'].includes(mode) || !/^[a-f0-9]{24}$/.test(revision))
       throw fail(400, 'Choose the cover on the latest draft.');
     const post = await readPost(id);
@@ -442,14 +454,14 @@ const routes = {
     if (job.running && (job.key === post.production?.run || job.post === id || job.idea.id === post.idea))
       throw fail(409, 'Wait until Generation finishes this draft.');
     return renderPost(id, null, { revision, mode });
-  },
-  'POST /api/render': b => renderPost(b.id),
+  }),
+  'POST /api/render': b => trackWork('render', () => renderPost(b.id)),
   'POST /api/asset': b => describeAsset(b.file, b),
   'POST /api/photos/search': b => searchPhotos(need(b.q, 'The search')),
   'POST /api/clips/search': b => searchClips(need(b.q, 'The search')),
-  'POST /api/clips/preview': b => clipPreview(need(b.id, 'The clip')),
-  'POST /api/clips/save': b => saveClip({ id: need(b.id, 'The clip'), start: b.start, end: b.end }),
-  'POST /api/photos/save': b => savePhoto(need(b.id, 'The photo')),
+  'POST /api/clips/preview': b => trackWork('clips/preview', () => clipPreview(need(b.id, 'The clip'))),
+  'POST /api/clips/save': b => trackWork('clips/save', () => saveClip({ id: need(b.id, 'The clip'), start: b.start, end: b.end })),
+  'POST /api/photos/save': b => trackWork('photos/save', () => savePhoto(need(b.id, 'The photo'))),
   'POST /api/stats': async b => {
     const at = new Date().toISOString();
     if (b.postId) { await readPost(b.postId); const row = { at, source: 'typed in', postId: b.postId }; for (const k of ['views', 'reach', 'likes', 'comments', 'saves', 'shares', 'follows']) row[k] = num(b[k]); if (Object.values(row).filter(v => typeof v === 'number').length === 0) throw fail(400, 'Fill in at least one number.'); appendAnalyticsPost(row); return row; }
@@ -519,11 +531,11 @@ const server = http.createServer(async (req, res) => {
         if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(obj) + '\n');
       };
       try {
-        const profile = await terminalProfile(target, {
+        const profile = await trackWork('player/profile/stream', () => terminalProfile(target, {
           refresh: q.get('refresh') === '1',
           rebuild: q.get('rebuild') === '1',
           onProgress: ev => writeEvent({ type: 'progress', ...ev }),
-        });
+        }));
         writeEvent({ type: 'done', profile });
       } catch (err) {
         writeEvent({ type: 'error', error: err.message || 'Could not load player profile.' });
@@ -537,8 +549,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { if (!res.headersSent) json(typeof e.code === 'number' ? e.code : 500, { error: e.message }); else res.destroy(); if (typeof e.code !== 'number') console.error(e); }
 });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. The dashboard may already be open at http://localhost:${PORT}` : e.message); process.exit(1); });
-/** Stops, but never in the middle of sending a post. */
-async function goAway() { leaving = true; while (progress()) await new Promise(r => setTimeout(r, 300)); setTimeout(() => process.exit(0), 300); }
+/** Stops, but never in the middle of sending a post or finishing active work. */
+async function goAway() { leaving = true; while (progress() || isBusy()) await new Promise(r => setTimeout(r, 300)); setTimeout(() => process.exit(0), 300); }
 if (process.argv.includes('--check')) process.exit(0); // the app asks this first: does this version start at all?
 // The app holds the other end. When the app is gone, this ends too, so two copies never send the same post.
 if (process.argv.includes('--app')) { process.stdin.on('end', goAway).on('error', goAway).resume(); }

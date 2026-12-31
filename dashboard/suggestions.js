@@ -46,6 +46,7 @@ function list(data) {
 }
 
 const kept = 'suggestions-open';
+let pendingGenerate = null;
 export const suggestionsPanel = data => `<details class="suggestions"${localStorage.getItem(kept) === 'yes' ? ' open' : ''}>
   <summary>Suggestions · <span id="suggestion-count">${count(data)}</span> to review</summary>
   <p class="small">These aren't in your ideas. Save the ones you want and dismiss the rest. Each run brings ideas you haven't been shown.</p>
@@ -89,11 +90,37 @@ export function wireSuggestions(el, onSaved) {
     const ids = (li ? [li] : shown()).map(x => x.dataset.suggestion);
     if (await act(b, () => api('ideas/generated/dismiss', { ids }))) await refresh(at);
   };
-  $('#suggest', el).onclick = async e => {
-    const data = await act(e.target, () => api('ideas/generate', { day: live().today, focus: $('#suggestion-focus', el).value, limit: 12 }));
+  const suggestBtn = $('#suggest', el);
+  const followGenerating = () => {
+    if (!suggestBtn?.isConnected || suggestBtn.disabled) return;
+    const was = suggestBtn.textContent;
+    suggestBtn.disabled = true;
+    suggestBtn.textContent = 'Working';
+    const poll = async () => {
+      if (!suggestBtn.isConnected) return;
+      try {
+        const status = await api(`ideas/generated?day=${encodeURIComponent(live().today)}`);
+        if (!suggestBtn.isConnected) return;
+        if (status?.generating) { setTimeout(poll, 2000); return; }
+        suggestBtn.disabled = false;
+        suggestBtn.textContent = was;
+        await refresh();
+      } catch {
+        if (suggestBtn.isConnected) setTimeout(poll, 3000);
+      }
+    };
+    setTimeout(poll, 1500);
+  };
+  if (pendingGenerate || live().generatedIdeas?.generating) followGenerating();
+  suggestBtn.onclick = async e => {
+    const focus = $('#suggestion-focus', el).value;
+    const req = act(e.target, () => api('ideas/generate', { day: live().today, focus, limit: 12 }));
+    pendingGenerate = req;
+    const data = await req.finally(() => { if (pendingGenerate === req) pendingGenerate = null; });
     if (!data) return;
     const n = data.nothingNew ? 0 : count(data);
     toast(n ? `${n} new ${n === 1 ? 'suggestion' : 'suggestions'}` : 'Nothing new yet. Pull fresh data on News wire or look in another source.');
-    await refresh();
+    if (out.isConnected) await refresh();
+    else await reload().catch(() => {});
   };
 }

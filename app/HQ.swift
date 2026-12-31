@@ -14,11 +14,13 @@ struct Info: Decodable, Equatable {
         var needsMac: Bool { !isHosted && at != nil }
     }
     let sending, writing, outdated, paused: Bool
+    let busy: Bool?
     let page: Double
     let every, drafts: Int
     let timezone: String
     let line: [Item]
     let problems: [String]
+    var isWorking: Bool { sending || writing || busy == true }
 }
 
 @MainActor final class HQ: ObservableObject {
@@ -49,7 +51,7 @@ struct Info: Decodable, Equatable {
     /// zsh reads the keys in your startup file, as Terminal does.
     private func program(_ line: String) -> Process {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-c", "export PATH=\"\(Self.path):$PATH\"; \(line)"]
-        p.currentDirectoryURL = folder; var env = ProcessInfo.processInfo.environment; env["GIT_TERMINAL_PROMPT"] = "0"; p.environment = env; return p
+        p.currentDirectoryURL = folder; p.qualityOfService = .userInitiated; var env = ProcessInfo.processInfo.environment; env["GIT_TERMINAL_PROMPT"] = "0"; p.environment = env; return p
     }
     private func run(_ line: String, limit: Double = 60) async -> (ok: Bool, text: String) {
         let p = program(line), out = Pipe(); p.standardOutput = out; p.standardError = out; p.standardInput = FileHandle.nullDevice
@@ -145,7 +147,7 @@ struct Info: Decodable, Equatable {
         Task { await look() }
     }
     private func restart(_ now: Info) async {
-        if now.sending || now.writing { note = "A newer version is ready. It starts once the post is done."; return }
+        if now.isWorking { note = "A newer version is ready. It starts once current work finishes."; return }
         working = "Updating"; defer { working = nil }
         // Try the new code before letting go of the old: a mistake in it must not stop your posts.
         let test = await run("node server.mjs --check")
@@ -156,7 +158,7 @@ struct Info: Decodable, Equatable {
     private func rebuildIfNeeded() async {
         guard let mine = Bundle.main.object(forInfoDictionaryKey: "HQSource") as? String, Bundle.main.bundlePath.hasSuffix(".app") else { return }
         let hash = await run("zsh app/build.sh --hash"); guard hash.ok, hash.text.count == 16, hash.text != mine, hash.text != failedBuild else { return }
-        if let now = await refresh(), now.sending || now.writing { return }
+        if let now = await refresh(), now.isWorking { return }
         working = "Updating the app"; defer { working = nil }
         let build = await run("zsh app/build.sh \(quoted(Bundle.main.bundlePath))", limit: 300)
         guard build.ok else { failedBuild = hash.text; note = "The app couldn't update itself. The last good one is still running."; try? build.text.appendLine(to: log); return }
