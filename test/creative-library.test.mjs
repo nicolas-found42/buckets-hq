@@ -66,3 +66,16 @@ test('only reconciled finals generate a scoring contrast and three investigation
   assert.equal(new Set(conceptRoutes(story).map(x=>x.shape)).size,3);
   assert.deepEqual(scoringLeads([{...game,final:false},{...game,players:game.players.slice(1)}]),[]);
 });
+
+import { coverPlans, planBeats } from '../lib/art-direction.mjs';
+test('cover studies require inspected assets and different treatments, with slide-by-slide cut checks',()=>{
+  const looks=[{look:'reaction',ink:'sample'}], photos=new Map([['photo',{photo:'photo',credit:'Agency',target:{archive:true}}]]);
+  const one={headline:'The last shot',photo:'photo',look:'reaction'};
+  const two={...one,headline:'Inside the timeout'};
+  assert.throws(()=>coverPlans([one,one],photos,looks),/identical/);
+  assert.throws(()=>coverPlans([one,{...two,photo:'reference'}],photos,looks),/saved photograph/);
+  assert.equal(coverPlans([one,two],photos,looks)[0].slide.archivePhoto,true);
+  assert.throws(()=>planBeats(['First'],[],{}),/complete beat/);
+  const plan=planBeats(['Same','Same!'],null,{genre:'meme'});
+  assert.match(plan.notes.join(' '),/repeats.*laugh/);
+});
