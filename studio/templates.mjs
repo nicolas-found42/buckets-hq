@@ -352,7 +352,8 @@ export function slideHtml(slide, ctx) {
   if (!t) throw new Error(`Unknown slide type "${slide.type}"`);
   // Published types never load a look's styles, so their saved exports stay exact.
   const look = t.kind ? lookOf(ctx).look || 'backpage' : '', extra = look ? '\n' + lookFonts(look, ctx.fonts) + '\n' + lookCss(look) : '';
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><style>${base(ctx.fonts)}${extra}</style><body>${t.html(slide, ctx)}<script>${FIT_SCRIPT}
+  const archive = slide.archivePhoto && slide.photo ? '<div style="position:absolute;z-index:100;left:0;top:48%;background:#151515;color:white;padding:10px 14px;font:700 28px sans-serif;letter-spacing:2px;writing-mode:vertical-rl;transform:rotate(180deg)">ARCHIVE</div>' : '';
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><style>${base(ctx.fonts)}${extra}</style><body>${t.html(slide, ctx)}${archive}<script>${FIT_SCRIPT}
 ${CLEAR_SCRIPT}
 ${EDGE_SCRIPT}
 window.ready=fitAll();</script></body></html>`;

@@ -551,3 +551,23 @@ test('an absent game gets a dated Basketball-Reference lookup without a pasted U
   assert.equal(stats[0].kind, 'Basketball-Reference');
   assert.match(stats[0].text, /GSW 95 at LAL 112/);
 });
+
+test('Studio rechecks stay on the reviewed draft and cannot overwrite a newer edit', async () => {
+  const post = await draft({production:{revisions:[]}});
+  let change = false;
+  const options = {renderImage:async () => Buffer.from([1]),jevAsk:async (state,qs) => {
+    if (change && state.slide_1) await store.editPost(post.id,p => { p.caption = 'New words'; });
+    return {cost:0, answers:Object.fromEntries(Object.entries(qs).map(([k,q]) => [k,
+      q.type === 'score' ? {type:'score',score:2.5,probabilities:[.05,.1,.25,.6]} : {type:'noul',noul:.9}]))};
+  }};
+  const result = await checkStudioPost(post.id,options);
+  assert.equal(result.saved,true);
+  assert.equal(result.ready,false,'missing factual review');
+  const saved = (await store.readPost(post.id)).production.studioReview;
+  assert.ok(saved.inputs);
+  change = true;
+  await assert.rejects(checkStudioPost(post.id,options),/changed during review/);
+  const current = await store.readPost(post.id);
+  assert.equal(current.caption,'New words');
+  assert.deepEqual(current.production.studioReview,saved);
+});

@@ -162,7 +162,7 @@ test('cross-corpus public signals (Wikipedia, Google Trends, YouTube, Social) an
   assert.ok(kinds.has('Social'), 'includes Social chatter');
 
   const media = await gatherIdeaMedia('Lakers stun Warriors 2016 upset');
-  assert.equal(media.level, 'video_ready');
+  assert.equal(media.level, 'video_lead');
   assert.equal(media.youtubeClips.length, 1);
 
   // Photo-search cache in SQLite hydrates cached_ready when no local/YT media exists

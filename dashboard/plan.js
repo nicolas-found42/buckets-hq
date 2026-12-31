@@ -3,7 +3,7 @@ import { $, $$, esc, day, shortDay, clock, api, act, toast, dialog, formData, re
 import { suggest, local, datedWords, inLine, nextTurn, upcoming } from '/studio/when.mjs';
 
 /** The folder of a post comes from its ID, so it stays the same when the post moves to another day. */
-export const exported = (x, name) => `/posts/${x.id.slice(0, 10)}/${encodeURIComponent(x.id.slice(11))}/export/${encodeURIComponent(name)}?${Date.parse(x.export.at)}`;
+export const exported = (x, name) => `/posts/${x.id.slice(0, 10)}/${encodeURIComponent(x.id.slice(11))}/${x.archiveVersion ? 'versions/' + encodeURIComponent(x.archiveVersion) : 'export'}/${encodeURIComponent(name)}?${Date.parse(x.export.at)}`;
 export const nearDay = (d, S) => { const gap = Math.round((Date.parse(d) - Date.parse(S.today)) / 864e5); return gap === 0 ? 'Today' : gap === 1 ? 'Tomorrow' : gap === -1 ? 'Yesterday' : shortDay(d); };
 /** "today at 8:00 PM", in the page's time zone. */
 export const moments = (at, S) => { const t = local(at, S.config.timezone); return `${nearDay(t.date, S).replace(/^(Today|Tomorrow|Yesterday)$/, m => m.toLowerCase())} at ${clock(t.time)}`; };
@@ -29,12 +29,13 @@ export function status(x) {
   if (x.shelf === 'trash') return 'In Trash';
   if (x.status === 'skipped') return 'Skipped';
   if (x.missed) return '<span class="state bad">Didn\'t go out</span>';
+  if (x.production && x.readiness) return x.readiness.ready ? 'Ready for owner review' : '<span class="state bad">Needs attention</span>';
   return x.check.problems.length ? '<span class="state bad">Needs a fix</span>' : 'Draft';
 }
 
 /** Drafts still to decide, in the order they are planned. */
 export const toReview = S => S.posts.filter(x => x.status === 'draft' && !x.hosted).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
-export const slideStrip = x => `<div class="outgoing" tabindex="0" role="group" aria-label="The slides, in order">${(x.export?.files || []).map((f, i) => `<img src="${exported(x, f.poster || f.file)}" alt="Slide ${i + 1}">`).join('')}</div>`;
+export const slideStrip = x => `<div class="outgoing" tabindex="0" role="group" aria-label="The slides, in order">${(x.export?.files || []).map((f, i) => f.poster ? `<video controls muted playsinline preload="none" style="max-height:240px;max-width:100%" poster="${exported(x,f.poster)}" src="${exported(x,f.file)}"></video>` : `<img src="${exported(x, f.file)}" alt="Slide ${i + 1}">`).join('')}</div>`;
 export const datedNote = (x, date) => { const hits = datedWords(x, date); return hits.length ? `<div class="warn">${hits.map(h => `<p>${esc(h.where)} says "${esc(h.word)}". It was written for ${day(x.id.slice(0, 10))}.</p>`).join('')}</div>` : ''; };
 
 /** Shows exactly what goes out and asks when. `next` runs after it is planned. */
@@ -133,7 +134,7 @@ const at = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minut
 /** What this morning's run did. */
 export function dailyLine(S) {
   const r = S.daily, mine = S.posts.filter(x => x.id.startsWith(S.today)), now = local(Date.now(), S.config.timezone).time, start = S.config.dailyAt || '08:00';
-  if (r?.finishedAt) { const n = r.made?.length || 0, more = [r.short ? `${r.short} short of today's plan.` : '', ...(r.missing || []), ...(r.problems || [])].filter(Boolean); return `<p>The daily job made ${n} draft${n === 1 ? '' : 's'}, done at ${at(r.finishedAt)}.</p>${more.length ? `<ul class="note" style="padding-left:20px">${more.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}`; }
+  if (r?.finishedAt) { const n = r.made?.length || 0, more = [...(r.coverage || []).map(s => s.key.replaceAll('_', ' ') + ' · ' + s.drafted + '/' + s.target + ' drafted · ' + s.ready + ' ready'), r.short ? `${r.short} short of today's plan.` : '', ...(r.missing || []), ...(r.problems || [])].filter(Boolean); return `<p>The daily job made ${n} draft${n === 1 ? '' : 's'}, done at ${at(r.finishedAt)}.</p>${more.length ? `<ul class="note" style="padding-left:20px">${more.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}`; }
   if (r?.startedAt) return Date.now() - Date.parse(r.startedAt) < 2 * 36e5 ? `<p role="status">The daily job is making today's drafts. It started at ${at(r.startedAt)}.</p>` : `<div class="warn"><p>The daily job started at ${at(r.startedAt)} and didn't finish. Its drafts may be incomplete.</p></div>`;
   if (mine.length) return '';
   return now < `${start.slice(0, 3)}15` ? `<p class="quiet">The daily job makes today's drafts at ${clock(start)}.</p>` : '<div class="warn"><p>The daily job hasn\'t run today. It runs in T3 Code, so T3 Code has to be open. You can also make a post yourself.</p></div>';

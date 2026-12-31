@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { dailyPlan } from './lib/daily-plan.mjs';
+import { listAssets as dailyAssets } from './lib/assets.mjs';
 import { settings } from './lib/creation-settings.mjs';
 // Command line for the HQ. The dashboard's buttons call the same code.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -57,7 +59,7 @@ const commands = {
     const { timezone, positioning, dailyMix } = await config(), { queue } = await import('./lib/queue.mjs'), q = await queue(), { onThisDay } = await import('./lib/history.mjs'), now = today(timezone), last = today(timezone, -1);
     const [g, n, l, t] = [['games', last], ['news', now], ['league', now], ['trends', now]].map(([d, x]) => getSnapshot(d, x, {}));
     const posts = await listPosts(), { listIdeas } = await import('./lib/store.mjs'), { summarise } = await import('./lib/analytics.mjs');
-    print({ dailyWriter: (await settings()).dailyWriter, today: now, positioning, dailyMix, series: seriesUse(posts), games: (g.games || []).map(x => `${x.away.name} ${x.away.score}, ${x.home.name} ${x.home.score}. ${x.recap}`), fuel: g.fuel, trending: (t.topics || []).slice(0, 15).map(x => ({ name: x.name, stories: x.stories, outlets: x.sources.length, before: x.before, sample: x.sample })), searches: t.searches,
+    print({ dailyWriter: (await settings()).dailyWriter, today: now, positioning, dailyMix, plan: dailyPlan(dailyMix, posts, now, await dailyAssets()), series: seriesUse(posts), games: (g.games || []).map(x => `${x.away.name} ${x.away.score}, ${x.home.name} ${x.home.score}. ${x.recap}`), fuel: g.fuel, trending: (t.topics || []).slice(0, 15).map(x => ({ name: x.name, stories: x.stories, outlets: x.sources.length, before: x.before, sample: x.sample })), searches: t.searches,
       videos: t.videos?.slice(0, 5), wikipedia: t.wikipedia?.slice(0, 5), social: t.social,
       leads: newsLeads(n.items || []).slice(0, 20).map(({ title, source, url, published, topic, credit, byline }) => ({ title, source, url, published, topic, credit, byline })),
       socialLeads: (n.items || []).filter(i => socialLead(i)).slice(0, 12)
@@ -65,7 +67,7 @@ const commands = {
       news: (n.items || []).filter(i => !socialLead(i)).slice(0, 60).map(({ title, summary, url, source, topic, topicBy, speculative, credit, byline, approximate }) => ({ topic, topicBy, speculative, credit, byline, approximate, title, summary: summary?.slice(0, 160), source, url })), moves: (l.moves || []).slice(0, 12), injuries: (l.injuries || []).slice(0, 20).map(({ player, team, status, note }) => ({ player, team, status, note })),
       referenceChecks: (await (await import('./lib/engagement.mjs')).guidance().catch(() => null))?.checks,
       discoveredIdeas: (await (await import('./lib/idea-engine.mjs')).cachedGeneratedIdeas(now).catch(() => null)),
-      starredIdeas: (await listIdeas()).filter(i => i.starred && ['new', 'developing'].includes(i.status)).map(({ id, title, body, pillar, problem }) => ({ id, title, body, pillar, problem })), openIdeas: (await listIdeas()).filter(i => !i.starred && ['new', 'developing'].includes(i.status)).map(({ id, title, pillar }) => ({ id, title, pillar })), 
+      starredIdeas: (await listIdeas()).filter(i => i.starred && !i.post && ['new', 'developing'].includes(i.status)).map(({ id, title, body, pillar, problem }) => ({ id, title, body, pillar, problem })), openIdeas: (await listIdeas()).filter(i => !i.starred && !i.post && ['new', 'developing'].includes(i.status)).map(({ id, title, pillar }) => ({ id, title, pillar })),
       todaysPosts: posts.filter(x => x.date === now && x.status !== 'skipped').map(({ id, title, format, pillar, time, status }) => ({ id, title, format, pillar, time, status })), queue: { paused: q.paused, everyHours: q.every, inLine: posts.filter(x => x.status === 'queued').length, draftsWaiting: posts.filter(x => x.status === 'draft').length }, onThisDay: (await onThisDay(now.slice(5))).events.map(({ year, title, detail, source, used }) => ({ year, title, detail, source, used })), feedProblems: [...(n.errors || []), ...(t.errors || [])],
       recentPosts: posts.slice(0, 20).map(({ id, title, format, status, slides }) => ({ id, title, format, status, coverType: slides[0]?.type, coverPhoto: slides[0]?.photo })), whatWorks: summarise(getAnalyticsPosts(), posts).formats });
   },

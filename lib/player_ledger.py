@@ -321,3 +321,22 @@ def player_ledger(con, real, params):
     result['targetCareer'] = target_career_card(con, pid)
     result['teammates'], result['opponents'] = frequent_connections(con, pid)
     return result
+
+
+def scoring_evidence(con, _real, params):
+    """Inputs for a career estimate plus independent coverage checks."""
+    players = []
+    for pid in params['ids']:
+        stints = rows(con, SEASONS + """
+          SELECT yr,tm,player,g,pts,mp,pace FROM stints
+          WHERE pid=? ORDER BY yr,tm
+        """, int(pid))
+        logs = con.execute("""
+          SELECT count(*), sum(coalesce(p.points,0))
+          FROM core.fact_player_game_stats p JOIN core.dim_game g USING(game_id)
+          WHERE p.person_id=? AND g.season_type='Regular'
+          AND (coalesce(p.num_minutes,0)>0 OR coalesce(p.points,0)>0 OR coalesce(p.fga,0)>0
+               OR coalesce(p.reb,0)>0 OR coalesce(p.assists,0)>0)
+        """, [int(pid)]).fetchone()
+        players.append(dict(pid=pid, stints=stints, logs=dict(games=logs[0], points=logs[1])))
+    return players

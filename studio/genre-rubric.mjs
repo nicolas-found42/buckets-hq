@@ -130,7 +130,7 @@ export function gradeGenre(value, probabilities = {}) {
   const earned = rows.filter(row => row.met).reduce((n, row) => n + row.weight, 0);
   const score = Math.round(earned * 100 / total);
   const missedMust = rows.filter(row => row.must && !row.met);
-  const grade = missedMust.length <= 1 && score >= 65 ? 'strong' : missedMust.length <= 2 && score >= 45 ? 'fair' : 'weak';
+  const grade = missedMust.length === 0 && score >= 65 ? 'strong' : missedMust.length <= 2 && score >= 45 ? 'fair' : 'weak';
   const feedback = [...missedMust, ...rows.filter(row => !row.met && !row.must).sort((a, b) => b.weight - a.weight)]
     .slice(0, 5).map(row => row.advice);
   return { id: rubric.id, label: rubric.label, score, grade, met: rows.filter(row => row.met).length, of: rows.length,

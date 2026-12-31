@@ -8,6 +8,10 @@ Start with an [idea](../README.md#refine-an-idea) when you have a lead to check.
 
 The draft follows the chosen genre. The writer gets a genre brief and rubric, compares distinct angles, decides whether the idea deserves a single image, a short post or a longer sequence, inspects real photographs or footage, and then receives a phone-size review of the actual export plus genre-specific feedback. That feedback can revise the writing, media, crop or slide order before saving. The public creative principles ship in `studio/creative-principles.mjs`; a local research folder can add further lessons without being required for a public checkout or tests. The older 100-question score remains as a diagnostic record, not a pass/fail gate.
 
+New ideas point to private, content-addressed research in SQLite under `editorial:` keys. Each saved execution links its copy, evidence, checks and export files. Keep the project files and database together when backing up. Missing evidence or conflicting season and game totals can stop generation for investigation. Legacy drafts remain readable.
+
+Run `node tools/editorial-replay.mjs` to list the 24 synthetic assignments. For private evaluations, pass two result arrays on standard input to `node tools/editorial-replay.mjs --compare`. Each row needs `id`, `outcome` (draft, hold or error), numeric `requests`, `dollars`, `seconds`, `editing` (seconds), and matching nonempty strings for `writer`, `model`, `date`, `limits`, `evidence` and `assets` (use fingerprints for the last three). Drafts need booleans for `supported`, `retained`, `reveal`, `media` and `wouldUse`. On paired drafts the second array can record a blind `preference` of before, after, both, neither or tie. Keep private results outside Git.
+
 The **Generation** queue holds requests for drafts. The [posting queue](../README.md#the-queue) holds posts the owner has approved. Pausing one leaves the other running. A post with its own scheduled time can still go out while both queues are paused.
 
 ## Project files
@@ -19,6 +23,7 @@ These files belong to your installation. Keep a private backup of them alongside
 | `ideas/*.md` | Lead, notes, star and link to a draft |
 | `posts/<date>/<slug>/post.json` | Caption, slides, sources, approval, queue membership and publication status |
 | `posts/<date>/<slug>/export/` | Rendered media and caption |
+| `posts/<date>/<slug>/versions/<version>/` | Private saved exports for reviewing earlier executions |
 | `photos/`, `footage/clips/` | Saved pictures and tracked clips |
 | `photos/cut/` | People and objects cut out of a photo, used by slides with `cutout` |
 | `photos/plates/` | Inked prints of photos. Git ignores them and an export makes them again |
