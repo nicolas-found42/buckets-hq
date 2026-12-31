@@ -261,3 +261,15 @@
 @container (max-width:830px) {
   .pt .pt-net-top, .pt .pt-peer-insights, .pt .pt-comentions-grid { grid-template-columns:1fr }
 }
+
+.pt-investigation:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding:7px 15px;
+  background:#f4f8ff; border-block:1px solid #b3c6ec; color:#344d74; font-size:11px;
+}
+.pt-investigation [role=status] { flex:1 1 205px; line-height:1.45 }
+.pt-investigation b { color:#003399; font-size:12px }
+.pt-investigation progress { width:145px; max-width:100%; height:15px; accent-color:#27992c }
+.pt-investigation progress::-webkit-progress-bar { background:white; border:1px solid #7f9db9; padding:2px }
+.pt-investigation progress::-webkit-progress-value {
+  background:repeating-linear-gradient(to right,transparent 0 8px,white 8px 10px),linear-gradient(#8bdf76,#27ae22,#7ad665);
+}

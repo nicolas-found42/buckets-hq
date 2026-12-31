@@ -31,6 +31,10 @@ These files belong to your installation. Keep a private backup of them alongside
 
 Player profiles open from a saved copy in `player_profiles`. HQ also keeps source versions, excerpts, claims, quotations, statistics, relationships, open questions and research attempts in `player_research`. Each entry in `player_revisions` identifies the records used to assemble that version. If the saved copy becomes unreadable, HQ can reconstruct it locally. Earlier findings remain available after a correction or full rebuild.
 
+In **Stats vault → Player profile**, **Research next gap** investigates the question shown beside it. You can keep reading or leave the profile. Reopen it to see progress, the result or a **Resume research** button after an interruption. HQ saves progress in `kv_store` and records the outcome in the research archive. New leads appear in the Source vault. Historical searches rotate between Internet Archive, Library of Congress newspapers and university collections. Catalog entries are leads only.
+
+A pass allows up to three searches, two page reads, four Jev checks through OpenRouter and one writing request through OpenCode Go. Searches and reads can contact several services. These limits count operations, so the price can vary. If a source is unavailable or accounts disagree, the question stays open. **Refine** in Tone & perception focuses on an underrepresented source group. Its confidence estimate groups repeated recordings, long quotations and identical openings while retaining the original stories.
+
 On first open after upgrading, HQ indexes existing profiles and any matching cached articles without changing the saved profiles or contacting providers. Both archive tables travel with the default database export. Restoring an older snapshot preserves research history already on this computer. Keep backups private because they contain source text and research notes.
 
 A checkout alone cannot tell you the latest queue order or how a post performed. Each copy of HQ keeps changing records in its own `data/hq.sqlite`. The dashboard, command line and writer share that database when they use the same folder.
