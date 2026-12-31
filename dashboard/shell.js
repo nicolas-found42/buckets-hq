@@ -7,8 +7,8 @@ const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => 
 decorate();
 initSounds();
 
-const GROUPS = [['Posts', ['today', 'ideas', 'generation', 'studio', 'queue']], ['Research', ['history', 'wire', 'trends', 'vault', 'pages']], ['Library', ['photos', 'clips', 'analytics', 'notes']]];
-const ICON = { history: 'on-this-day', wire: 'news', pages: 'reference' };
+const GROUPS = [['Posts', ['today', 'ideas', 'generation', 'studio', 'queue']], ['Research', ['history', 'wire', 'trends', 'vault', 'pages', 'creative']], ['Library', ['photos', 'clips', 'analytics', 'notes']]];
+const ICON = { history: 'on-this-day', wire: 'news', pages: 'reference', creative: 'photos' };
 const icon = k => `<img src="/dashboard/art/nav-${ICON[k] || k}.png" alt="">`;
 const root = document.documentElement, desktop = $('#desktop');
 

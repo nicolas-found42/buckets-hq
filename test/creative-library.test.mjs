@@ -19,3 +19,38 @@ test('each production route has compatible guidance even without a private catal
   assert.ok(areas('storyboard',3).includes('carousel'));
   assert.deepEqual([...new Set(areas('video'))],['video']);
 });
+
+import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import path from 'node:path';
+const { referenceFile, searchReferences, rateReference, referenceAdvice } = await import('../lib/creative-library.mjs');
+const folder='nba-corpus/rounds/round-01/demo/carousel_fake';
+const catalog=path.join(root,'research/corpus/creative-index.json');
+test('only indexed local references can be viewed and ratings never turn them into writer assets',()=>{
+  assert.equal(searchReferences(new URLSearchParams()).available,false);
+  mkdirSync(path.dirname(catalog),{recursive:true});
+  mkdirSync(path.join(root,folder),{recursive:true});
+  writeFileSync(path.join(root,folder,'01.jpg'),'demo');
+  symlinkSync(path.join(root,'config.json'),path.join(root,folder,'02.jpg'));
+  const entry={code:'fake',account:'privateaccount',kind:'carousel',labels:{story_shape:'reveal',reaction:true},
+    media:[{path:folder+'/01.jpg'},{path:folder+'/02.jpg'},{path:'../../config.json'}]};
+  writeFileSync(catalog,JSON.stringify({version:1,fingerprint:'v1',posts:[entry]}));
+  const q=new URLSearchParams('q=reaction&kind=carousel');
+  const result=searchReferences(q);
+  assert.equal(result.total,1);
+  assert.ok(!JSON.stringify(result).includes(folder));
+  assert.ok(referenceFile('fake','0').endsWith('01.jpg'));
+  for (const pos of ['1','2','3','-1','0.0',null]) assert.throws(()=>referenceFile('fake',pos));
+  assert.throws(()=>referenceFile('../','0'));
+  const topic={title:'A reaction'};
+  const advice=referenceAdvice(topic,'concept');
+  assert.ok(advice.length && !JSON.stringify(advice).includes(entry.account));
+  const rating={code:'fake',preference:'Avoid',selected:true,fingerprint:'v1'};
+  assert.throws(()=>rateReference({...rating,fingerprint:'stale'}));
+  assert.throws(()=>rateReference({...rating,preference:'arbitrary text'}));
+  rateReference(rating);
+  assert.deepEqual(rateReference(rating).selected,['Avoid']);
+  assert.deepEqual(referenceAdvice(topic,'concept'),[]);
+  assert.deepEqual(searchReferences(q).results[0].selected,['Avoid']);
+  rateReference({...rating,selected:false});
+  assert.deepEqual(referenceAdvice(topic,'concept'),advice);
+});

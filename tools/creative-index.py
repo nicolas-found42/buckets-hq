@@ -126,11 +126,20 @@ def build():
                             fingerprints.setdefault(h, code)
                     media.append(item)
                 likes = int(r["likes"]) if r["likes"] and r["likes_hidden"].lower() == "false" else None
+                cover = media[0].get("features")
+                if cover:
+                    faces, words, motion = cover
+                    if faces and faces > 0:
+                        tags[code]["faces"] = True
+                    if words is not None:
+                        tags[code]["detected_text"] = "sparse_text" if words <= 5 else "dense_text" if words > 25 else "some_text"
+                    if motion is not None:
+                        tags[code]["movement"] = "motion_detected" if motion > .1 else "low_motion"
                 row = dict(code=code, account=r["account"], kind=r["kind"], date=r["posted_utc"] or None,
                            likes=likes, round=index.parent.name, media=media, labels=tags[code])
                 rows.append(row)
                 if likes is not None:
-                    groups[(r["account"], r["kind"], index.parent.name)].append(row)
+                    groups[(r["account"], r["kind"])].append(row)
     for group in groups.values():
         for row in group:
             peers = [x["likes"] for x in group if x is not row]
@@ -139,7 +148,7 @@ def build():
                 row["relative"] = round(row["likes"] / base, 2)
     summary = dict(posts=len(rows), accounts=len({r["account"] for r in rows}), files=len(indexed),
                    excluded=len(all_media - indexed), duplicates=len(indexed)-len(seen), similar=len(similar),
-                   annotated=sum(bool(r["labels"]) for r in rows), features=sum("features" in m for r in rows for m in r["media"]))
+                   annotated=sum(bool(set(r["labels"]) - {"faces","detected_text","movement"}) for r in rows), features=sum("features" in m for r in rows for m in r["media"]))
     doc = dict(version=1, summary=summary, posts=rows)
     doc["fingerprint"] = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
     with tempfile.NamedTemporaryFile(mode="w", dir=OUT, delete=False) as tmp:
