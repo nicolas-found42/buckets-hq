@@ -32,7 +32,11 @@ Check that `file` points to this checkout and `journalMode` is `wal`. Neither co
 
 ## The app
 
-- **Click your account to start.** The welcome screen shows each time you open the app or a new browser tab. There is no password. **Start > Log Off** goes back to it. Anything you were editing stays, and approved posts still go out.
+- **Click your account to start.** In a new tab or app session, click the startup screen to skip it or wait for Welcome. Select your name and the password dots fill themselves. Press Enter or click the green arrow. Escape goes back. The dots are decorative. HQ never asks for a real password here and this screen does not restrict access.
+- **Start > Log Off** returns to Welcome. Stand By, Turn Off and Restart affect only the simulated desktop. Unsaved edits stay open and approved posts still go out.
+- **Show Desktop** beside Start hides or restores the HQ window. Right-click the desktop for icon visibility and wallpaper position, or choose **View > Display Properties**. Click the clock for the calendar.
+- **Volume** in the taskbar controls desktop effects independently of media previews. Choose **Sounds** to preview events or use your own local WAV files. Session transitions use original effects by default. Custom sounds stay in the browser cache.
+- **Desktop artwork and sounds** load from a [pinned copy of Windows XP resources](https://github.com/bartekl1/windows-ui-assets/tree/21970f48b8f66b4d44742cb30388c1454512d681) on GitHub. HQ requests only fixed filenames with no referrer or credentials. It checks the files and caches them locally when available. The original Bliss wallpaper, shell icons and 11 system effects have offline substitutes if the first download fails.
 - **Closing the window doesn't stop anything.** Posts still go out. Click the Dock icon to get the window back.
 - **Quit** (Command-Q) stops everything, posts included, until you open it again. It asks first when posts are waiting.
 - **The basketball heart in the menu bar** shows what goes out next. You can pause the queue there. It turns into a warning sign when something needs you. If the menu bar is full, macOS keeps it behind **«**: hold Command and drag it out.

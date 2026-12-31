@@ -86,19 +86,19 @@ export function timeline(profile, pulse, state) {
     <div class="pt-controls"><b class="pt-amber">${state.metric} · season end</b><b class="pt-cyan">▥ Mentions · peak ${maxN===1 && !pulse.n ? 0 : maxN}</b><span>± Tone · dotted below 20</span>
     ${peak?'<span>Shaded · best five years by WS</span>':''}</div>
     <svg class="pt-plot" viewBox="0 0 1000 235" role="img" aria-label="Career output, relative coverage and net tone">
-    ${peak?`<rect x="${x(peak.yr-first)-step*.4}" y="49" width="${step*4.8}" height="150" fill="#243c47"/>`:''}
-    ${[0,.5,1].map(f=>`<path d="M60 ${49+150*f}H950" stroke="#334854"/><text x="2" y="${54+150*f}">${num(max-f*(max-min),digits)}</text><text x="957" y="${54+150*f}">${100-200*f}</text>`).join('')}
+    ${peak?`<rect x="${x(peak.yr-first)-step*.4}" y="49" width="${step*4.8}" height="150" fill="#fff0c9"/>`:''}
+    ${[0,.5,1].map(f=>`<path d="M60 ${49+150*f}H950" stroke="#bdcde3"/><text x="2" y="${54+150*f}">${num(max-f*(max-min),digits)}</text><text x="957" y="${54+150*f}">${100-200*f}</text>`).join('')}
     ${years.map((v,i)=>{
-      const prev=years[i-1], height=150*v.n/maxN, color=v.net>=0?'#52e3b2':'#ff817c';
-      return `<rect x="${x(i)-Math.min(16,step*.34)}" width="${Math.min(32,step*.68)}" y="${199-height}" height="${height}" fill="#24647c"/>
-      ${finite(v.value)?`<circle cx="${x(i)}" cy="${y(v.value)}" r="3" fill="#ffc35b"/>${finite(prev?.value)?`<path d="M${x(i-1)} ${y(prev.value)}L${x(i)} ${y(v.value)}" stroke="#ffc35b" stroke-width="2.5"/>`:''}`:''}
+      const prev=years[i-1], height=150*v.n/maxN, color=v.net>=0?'#208241':'#ae2245';
+      return `<rect x="${x(i)-Math.min(16,step*.34)}" width="${Math.min(32,step*.68)}" y="${199-height}" height="${height}" fill="#87baf1"/>
+      ${finite(v.value)?`<circle cx="${x(i)}" cy="${y(v.value)}" r="3" fill="var(--plot)"/>${finite(prev?.value)?`<path d="M${x(i-1)} ${y(prev.value)}L${x(i)} ${y(v.value)}" stroke="var(--plot)" stroke-width="2.5"/>`:''}`:''}
       ${finite(v.net)?`<circle cx="${x(i)}" cy="${toneY(v.net)}" r="4" fill="${color}"/>${finite(prev?.net)?`<path d="M${x(i-1)} ${toneY(prev.net)}L${x(i)} ${toneY(v.net)}" stroke="${color}" stroke-width="2" stroke-dasharray="${Math.min(v.n,prev.n)<20?'4 4':'none'}"/>`:''}`:''}
       ${v.pins.length?`<text x="${x(i)}" y="40" text-anchor="middle">${esc(Array.from(v.pins[0])[0])}</text>`:''}
       ${i%Math.ceil(years.length/11)===0?`<text x="${x(i)}" y="222" text-anchor="middle">${v.year}</text>`:''}`;
     }).join('')}
-    <path d="M${x(end-first)} 19V199" stroke="#c8d9e0" stroke-dasharray="4 4"/>
+    <path d="M${x(end-first)} 19V199" stroke="#496686" stroke-dasharray="4 4"/>
     <text x="${x(end-first)}" y="14" text-anchor="${end-first>years.length/2?'end':'start'}">${marker}</text>
-    <path data-cursor stroke="white" opacity=".7"/></svg>
+    <path data-cursor stroke="#164b95" opacity=".7"/></svg>
     <input aria-label="Inspect year" type="range" min="0" max="${years.length-1}" value="${years.length-1}">
     <output aria-live="polite"></output>`;
   return { html, wire(el) {
