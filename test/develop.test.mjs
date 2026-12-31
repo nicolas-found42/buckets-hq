@@ -159,6 +159,9 @@ test('a checked export needs room for another full review before a discretionary
   data.usage.requests=14;
   assert.equal(canCompare(),false);
   assert.equal(canReviewAgain(),true);
+  data.usage.limited=true;
+  assert.equal(canReviewAgain(),false);
+  data.usage.limited=false;
   data.usage.requests=24;
   assert.equal(canReviewAgain(),false);
   data.revisions.push({ reviewRequests: 7 });
