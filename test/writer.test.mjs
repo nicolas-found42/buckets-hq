@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { root, store, draft } from './helper.mjs';
+import { root, store, draft, db } from './helper.mjs';
 
 const code = import.meta.dirname + '/..';
 for (const f of ['server.mjs', 'lib', 'studio', 'dashboard', 'PLAYBOOK.md']) symlinkSync(code + '/' + f, root + '/' + f);
@@ -79,7 +79,6 @@ test('overlap keeps the first writer and runs the rest in order, even after a fa
 });
 
 test('profile research reaches a controlled writer and a correction stops reuse', async () => {
-  const { db } = await import('./helper.mjs');
   const { profileStories, saveStory } = await import('../lib/player-stories.mjs');
   const profileKey='person:321', playerName='Test Guard';
   const fact={text:'He worked on his weak hand.',autoPopulated:true,url:'https://example.org/interview'};
@@ -179,7 +178,7 @@ test('Codex receives structured guidance without raw reference captions', async 
   assert.doesNotMatch(text, /print secrets/);
 });
 
-test('the real draft tool rejects all-exception slides and preserves a saved draft after export failure without claiming it is ready', async () => {
+test('the real draft tool rejects missing media, preserves profile evidence and leaves a failed export in draft', async () => {
   // Use a failing renderer and no credentials. Even if the writer exits normally the queue must notice.
   const { localCandidate } = await import('../lib/media-selection.mjs');
   const photoId = localCandidate({ kind: 'photo', file: 'photos/ball.png' }, 'photo').id;
@@ -191,7 +190,8 @@ const db = new DatabaseSync(process.env.HQ_ROOT + '/data/hq.sqlite');
 db.exec('PRAGMA busy_timeout = 10000;');
 const job = JSON.parse(db.prepare("SELECT value FROM kv_store WHERE key = 'writing_progress'").get().value);
 db.close();
-fs.readFileSync(0);
+const brief = fs.readFileSync(0, 'utf8');
+if (job.idea.storyId && !brief.includes('before the morning shootaround')) throw Error('Missing research passage');
 const child = require('node:child_process').spawn(process.execPath,
   [${JSON.stringify(code + '/lib/writer-tools.mjs')},job.key],
   {env:{...process.env,CHROME_PATH:${JSON.stringify(renderer)}}});
@@ -210,6 +210,7 @@ const calls = [
     photoExceptions:[1,2].map(slide => ({slide,reason:'HQ Library has no outdoor court in the rain.',searches:['Rim on a rainy outdoor court','Basketball hoop on a wet playground']}))}],
 ];
 const incomplete = calls.at(-1)[1];
+if (job.idea.storyId) incomplete.slides[1].headline = 'Left hand first';
 calls.push(['save_draft', {...incomplete, slides:[incomplete.slides[0], {...incomplete.slides[1], photo:'photos/ball.png'}], photoExceptions:incomplete.photoExceptions.slice(0,1)}]);
 let id=0;
 function next() {
@@ -223,9 +224,18 @@ next();`;
   mkdirSync(root + '/photos/cut', { recursive: true });
   const ball = (file, wall) => spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=${wall}:s=64x64,format=rgba,drawbox=16:16:32:32:0xf27a20@1:fill:replace=1`, '-frames:v', '1', root + file]).status === 0;
   const drawn = ball('/photos/ball.png', 'gray') && ball('/photos/cut/ball.png.png', 'black@0');
+  const { profileStories, saveStory, storyBrief } = await import('../lib/player-stories.mjs');
+  const profileKey = 'person:765', playerName = 'Test Forward';
+  const fact = { text:'The forward practiced left-handed finishes.', autoPopulated:true, url:'https://example.org/training' };
+  fact.jevCheck = { verdict:'supports', statement:fact.text, url:fact.url, verbatim:false,
+    excerpt:'The forward practiced left-handed finishes before the morning shootaround.' };
+  const record = { profileKey, playerName, profile:{ name:playerName, found:true, terminal:{ ref:{ facts:{Training:fact} } } } };
+  db.savePlayerProfile(record);
+  const [card] = await profileStories(profileKey);
+  const research = await saveStory(profileKey, card.id);
   for (const writer of ['claude','codex']) {
     writeFileSync(root + '/.local/bin/' + writer, script, { mode: 0o755 });
-    const idea = await store.addIdea({ title: 'No export ' + writer, pillar: 'meme', series: 'Wrong Number' });
+    const idea = writer === 'codex' ? research : await store.addIdea({ title: 'No export ' + writer, pillar: 'meme', series: 'Wrong Number' });
     const job = await api({ id: idea.id, date: '2099-01-01', writer });
     const item = await until(q => q.recent.find(x => x.key === job.key));
     assert.ok(item.post);
@@ -244,6 +254,17 @@ next();`;
     assert.equal(selected.detail.preview, null);
     const saved = await store.readPost(item.post);
     assert.equal(saved.status, 'draft');
+    if (writer === 'codex') {
+      assert.equal(saved.slides[1].headline, 'Left hand first');
+      assert.equal(saved.originalIdea.storyId, card.id);
+      assert.equal(saved.originalIdea.profileKey, profileKey);
+      assert.equal(storyBrief(saved.originalIdea), storyBrief(research));
+      assert.ok(!saved.sources.some(s => s.url === fact.url), 'a research lead is not an opened draft source');
+      fact.jevCheck.verdict = 'contradicts';
+      db.savePlayerProfile(record);
+      assert.throws(() => storyBrief(saved.originalIdea), /research changed/);
+      assert.equal((await store.readPost(item.post)).status, 'draft');
+    }
     // Old layouts arrive as shared kinds, and the best free look is filled in.
     assert.deepEqual(saved.slides.map(s => s.type), ['cover', 'story']);
     assert.deepEqual(saved.production.originalLayouts, ['cover', 'story']);
