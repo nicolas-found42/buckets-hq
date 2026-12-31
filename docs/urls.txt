@@ -41,6 +41,7 @@ README.md#when-something-is-wrong
 README.md#where-things-are
 README.md#writer-choice-and-review
 docs/README.md
+docs/README.md#creative-library
 docs/README.md#daily-run
 docs/README.md#ideas-and-posts
 docs/README.md#learn-how-buckets-hq-stores-your-work

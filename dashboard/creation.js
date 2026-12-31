@@ -1,5 +1,5 @@
 import { $, $$, api, esc, href, act, dialog, formData, live, reload, toast } from './app.js';
-import { slideStrip } from './plan.js';
+import { exported, slideStrip } from './plan.js';
 
 const money = (n, digits = 2) => Number.isFinite(n) ? '$' + n.toFixed(digits) : 'Unavailable';
 const when = time => new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -49,14 +49,35 @@ export function generationExtras() {
     const compare = i => {
       const pair = [...pairs[i]];
       if (Math.random() < .5) pair.reverse();
-      dialog('Compare drafts', `<p>${i + 1} of ${pairs.length} · Pick the version you would publish. These drafts may have different feedback or edits.</p>
-        ${pair.map((x,j) => `<h2>Version ${'AB'[j]}</h2>${slideStrip(x)}<p class="pre">${esc(x.fullCaption)}</p><button data-prefer="${j}">Prefer ${'AB'[j]}</button>`).join('')}
+      const vote=(field,label)=>`<label>${label}<select data-facet="${field}"><option value="">Skip</option><option value="0">A</option><option value="1">B</option><option value="both">Both</option><option value="neither">Neither</option><option value="tie">Tie</option></select></label>`;
+      dialog('Compare drafts', `<p>${i+1} of ${pairs.length} · Which cover would make you stop?</p>
+        <div class="blind-covers">${pair.map((x,j)=>{
+          const f=x.export.files[0];
+          return `<div><h2>Version ${'AB'[j]}</h2><img src="${exported(x,f.poster||f.file)}" alt="Cover ${'AB'[j]}"></div>`;
+        }).join('')}</div>
+        <div class="row">${vote('cover','Cover')}<button id="see-story">Show full posts</button></div>
+        <section id="blind-story" hidden>
+        <p>Swipe through both posts. What did you learn or remember before reading the captions?</p>
+        ${pair.map((x,j)=>`<h2>Version ${'AB'[j]}</h2>${slideStrip(x)}`).join('')}
+        <div class="row">${vote('design','Design')}${vote('sequence','Progression')}${vote('humor','Humor')}</div>
+        <button id="see-caption">Reveal captions</button></section>
+        <section id="blind-final" hidden>
+        ${pair.map((x,j)=>`<h2>Version ${'AB'[j]}</h2><p class="pre">${esc(x.fullCaption)}</p><button data-prefer="${j}">Prefer ${'AB'[j]}</button>`).join('')}
         <div class="row"><button data-prefer="both">Both good</button><button data-prefer="neither">Neither</button><button data-prefer="tie">No meaningful difference</button></div>
-        <label>Optional reason<select id="why"><option value="">Skip</option>${live().editorial.reasonsList.map(r => `<option>${esc(r)}</option>`).join('')}</select></label>
-        <p id="result" role="status"></p>${pairs.length > 1 ? '<button id="next-pair">Next pair</button>' : ''}`, d => {
+        <label>Optional reason<select id="why"><option value="">Skip</option>${live().editorial.reasonsList.map(r=>`<option>${esc(r)}</option>`).join('')}</select></label>
+        <p id="result" role="status"></p></section>${pairs.length>1?'<button id="next-pair">Next pair</button>':''}`,d=>{
+        for (const [button,panel] of [['see-story','blind-story'],['see-caption','blind-final']]) {
+          $('#'+button,d).onclick=()=>{
+            $('#'+button,d).hidden=true;
+            const el=$('#'+panel,d);
+            el.hidden=false;
+            el.scrollIntoView({block:'start'});
+          };
+        }
         $$('[data-prefer]',d).forEach(b => b.onclick = () => act(b, async () => {
           const choice = pair[+b.dataset.prefer], winner = choice || pair[0];
-          await api('preference', { outcome:choice ? 'preferred' : b.dataset.prefer, reason:$('#why',d).value, id: winner.id, other: pair.find(x => x !== winner).id, versions: Object.fromEntries(pair.map(x => [x.id,x.version])) });
+          const facets=Object.fromEntries($$('[data-facet]',d).filter(x=>x.value).map(x=>[x.dataset.facet,pair[+x.value]?.id||x.value]));
+          await api('preference', { facets, outcome:choice ? 'preferred' : b.dataset.prefer, reason:$('#why',d).value, id: winner.id, other: pair.find(x => x !== winner).id, versions: Object.fromEntries(pair.map(x => [x.id,x.version])) });
           await reload();
           if (!$('#result',d)) return;
           $('#result',d).textContent = 'Saved. ' + pair.map((x,j) => 'AB'[j] + ' was ' + (x.writer || 'manual')).join(' · ');

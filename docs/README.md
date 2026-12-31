@@ -14,6 +14,28 @@ Run `node tools/editorial-replay.mjs` to list the 24 synthetic assignments. For 
 
 The **Generation** queue holds requests for drafts. The [posting queue](../README.md#the-queue) holds posts the owner has approved. Pausing one leaves the other running. A post with its own scheduled time can still go out while both queues are paused.
 
+## Creative Library
+
+Open **Research → Creative Library** to browse local reference posts. Search for a technique such as `reveal`, `reaction`, `sparse text` or `second slide`, then filter by format or your saved preferences. Use the arrows below a carousel to see the sequence. Video starts muted. A reference stays separate from Photos and Clips. It cannot supply a draft asset or prove a basketball fact.
+
+Build the optional catalog from the project root with Python 3.11 or newer, Pillow and FFmpeg.
+
+```sh
+python3 tools/creative-index.py
+```
+
+The builder checks complete rows in each local round index against the corresponding numbered media. It writes `research/corpus/creative-index.json` atomically. Run it again after adding a round or updating the local studies. Leave both folders private. A missing catalog leaves the built-in writing guidance available.
+
+The fingerprint covers the media hashes, labels and counts. Identical files share a digest. A similar first frame is a suggestion to inspect the pair. The index keeps both files. Optional measurements include detected faces, OCR word count and movement. Editorial annotations come from the corresponding local photo, humor, carousel, design and video studies. Unannotated posts remain searchable by account and format. A likes multiple uses the median of at least three other visible counts from that account and format across rounds. Publication age, subject and capture time can differ. Use the comparison to find examples, never to forecast reach.
+
+Choose **My preferences** to mark the aspects you like. Ratings stay in local SQLite. A saved reaction can influence which writing or visual techniques appear in a brief. The writer receives general instructions, limitations and counts. Reference identifiers, media and captions stay in the library. Use **Avoid** to exclude an example from suggestions. Clicking a selected rating again removes it.
+
+In **Generation → Compare drafts**, compare the covers, then the full posts, then the captions. Rate individual aspects or skip them. A tie, both or neither is a valid overall answer. A vote records feedback for those versions only. It does not approve a post. Repeated signals for a genre can suggest a check on a future draft once five distinct decisions are available.
+
+To check media and genre guidance without calling a writer, pipe a JSON object containing a `briefs` array into `node tools/creative-benchmark.mjs`. Each brief has a unique `id`, `sentence`, `genre` and `mediaMode`. Add `--checkout /path/to/baseline` to compare the selector in an isolated checkout. Stage the same optional lessons in each root and check that the printed input fingerprints match. This exercise measures guidance coverage only.
+
+For a completed experiment, pipe a JSON object containing `assignments` and `runs` into `node tools/creative-benchmark.mjs --audit`. Supply each assignment's `id`, `genre` and `expected` outcome of draft or hold. Supply two arrays of results in the [replay format](#ideas-and-posts). For paired drafts, add optional `facets` to the second result with `cover`, `design`, `sequence` or `humor` votes using the same choices as `preference`. Convert blind A/B choices to before/after only after voting. Review failures, costs per usable draft and the 95% Wilson intervals for decisive votes together. Reserve unseen story and asset groups for the final comparison.
+
 ## Project files
 
 These files belong to your installation. Keep a private backup of them alongside your database export.

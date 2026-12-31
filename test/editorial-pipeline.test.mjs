@@ -118,7 +118,8 @@ test('same writer choices are version guarded, deduplicated and independent of o
   const [a,b] = await Promise.all(['A','B'].map(caption => draft({idea:idea.id,writer:'codex',caption})));
   assert.notEqual(material(a),material(b));
   const versions = {[a.id]:versionOf(a),[b.id]:versionOf(b)};
-  await compare({id:a.id,other:b.id,versions,outcome:'neither'});
+  await assert.rejects(compare({id:a.id,other:b.id,versions,facets:{cover:'unknown'}}),/changed/);
+  await compare({id:a.id,other:b.id,versions,outcome:'neither',facets:{cover:a.id,sequence:'tie'}});
   await compare({id:b.id,other:a.id,versions,outcome:'tie'});
   assert.deepEqual(observations().outcomes,[['tie',1]]);
   await feedback({id:a.id,version:versionOf(a),keep:true});

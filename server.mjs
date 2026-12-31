@@ -15,6 +15,7 @@ import {
   getAnalyticsAccount, getAnalyticsPosts, getAnalyticsReach, getComments, getKv,
   getLatestSnapshot, getRecentSnapshots, getSwipeFile, listSavedPlayerProfiles,
 } from './lib/db.mjs';
+import { referenceFile, rateReference, searchReferences } from './lib/creative-library.mjs';
 import { cleanTags } from './studio/editorial.mjs';
 import { renderPost, captionText, inside, versionOf, shaOf, sourceOf } from './lib/render.mjs';
 import { compare, feedback, material, observations, reasons } from './lib/editorial-feedback.mjs';
@@ -180,6 +181,8 @@ function shelve({ id, revision, shelf, caption, hashtags, slides, look, ink }) {
 }
 
 const routes = {
+  'GET /api/creative-library': (_,q) => searchReferences(q),
+  'POST /api/creative-library': rateReference,
   'GET /api/usage': balances,
   'GET /api/creation-settings': settings,
   'POST /api/creation-settings': saveSettings,
@@ -422,7 +425,10 @@ async function upload(req, name) {
 }
 async function serve(req, res, rel) {
   if ((!PUBLIC.includes(rel.split('/')[0]) && !PAGES.test(rel)) || rel.split('/').some(s => s.startsWith('.'))) throw fail(404, 'Not found');
-  const file = inside(rel), info = await stat(file).catch(() => null);
+  return streamFile(req, res, inside(rel));
+}
+async function streamFile(req,res,file) {
+  const info = await stat(file).catch(() => null);
   if (!info?.isFile()) throw fail(404, 'Not found');
   const head = { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -443,6 +449,12 @@ const server = http.createServer(async (req, res) => {
     if (!hosts.includes(req.headers.host)) throw fail(403, 'Wrong host');
     if (req.method !== 'GET' && req.method !== 'HEAD' && !hosts.some(h => req.headers.origin === `http://${h}`)) throw fail(403, 'Wrong origin');
     const url = new URL(req.url, `http://${req.headers.host}`), key = `${req.method} ${url.pathname}`;
+    if (['GET','HEAD'].includes(req.method) && url.pathname==='/api/creative-media') {
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin') throw fail(403,'Wrong origin');
+      const q=url.searchParams;
+      res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      return await streamFile(req,res,referenceFile(q.get('code'),q.get('i')));
+    }
     if (key === 'PUT /api/upload') return json(200, await upload(req, url.searchParams.get('name')));
     if (key === 'GET /api/player/profile/stream') {
       const q = url.searchParams;

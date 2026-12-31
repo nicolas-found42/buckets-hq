@@ -1,3 +1,4 @@
+import { creative } from './creative-library.js';
 import { handles, newsLeads, socialLead, sourceLabel } from './leads.js';
 import { $, $$, esc, href, fmt, day, shortDay, clock, file, api, act, toast, dialog, formData, reload, draw, live } from './app.js';
 import { wireMaker, makePost } from './writer.js';
@@ -189,6 +190,7 @@ function ideaBox(make, onSaved) {
 export const newIdea = make => ideaBox(make, () => { if (/^#ideas/.test(location.hash)) return draw({ keep: true }); });
 
 export const views = {
+  creative,
   today(S) {
     const live = S.posts.filter(x => x.status !== 'skipped'), left = S.posts.filter(x => x.status === 'draft' && x.date < S.today), mine = live.filter(x => x.date === S.today).sort((a, b) => (a.time || '').localeCompare(b.time || '')), next = live.filter(x => x.date > S.today).reverse(), want = missing(S.posts.filter(x => x.date >= S.today || x.status === 'draft')), g = S.games[0];
     return { html: `<div class="head"><h1>${day(S.today)}</h1><div class="row"><button id="idea">New idea</button><button class="main" id="make">Make a post</button></div></div>
