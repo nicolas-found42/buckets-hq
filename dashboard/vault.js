@@ -1,6 +1,7 @@
 // Stats vault: local 1946-2026 NBA Warehouse + Basketball-Reference verifier + Jev Story Alchemist.
 import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.js';
 
+import { wirePlayerPicker } from './player-picker.js';
 import { mountTerminal } from './player-terminal.js';
 
 const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea') =>
@@ -294,25 +295,33 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
 
     const loadTab = async name => {
       if (name === 'player') {
-        panel.innerHTML = `<form class="row" id="vp"><input type="search" name="name" value="${esc(prefill || '')}" placeholder="Player or nickname (e.g. T-Mac, Pistol Pete, Jokic)" required aria-label="Player name"><button class="main">Load profile</button></form><div id="vp-out" style="margin-top:16px"></div>`;
+        panel.innerHTML = `<form class="row" id="vp">
+          <div class="player-picker">
+            <input type="search" name="name" value="${esc(prefill)}" placeholder="Player or nickname" required aria-label="Player name"
+              autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="player-list">
+            <button type="button" class="player-arrow" tabindex="-1" aria-label="Browse players" aria-controls="player-list"></button>
+            <div class="player-popup" hidden><div role="status"></div><div id="player-list" role="listbox" aria-label="Players"></div></div>
+          </div>
+          <button class="main">Load profile</button>
+        </form><div id="vp-out" style="margin-top:16px"></div>`;
+        const form = $('#vp', panel), out = $('#vp-out', panel), load = $('.main', form);
         let seq = 0;
-        const runLookup = async (playerName, btn) => {
+        const runLookup = async (playerName, id) => {
           const mySeq = ++seq;
-          const out = $('#vp-out', panel);
           const stop = showVaultLoading(out, `Loading player records and public sources for ${playerName}`, 'uncached sources can take longer');
-          const res = await act(btn, () => api(`player/profile?terminal=1&name=${encodeURIComponent(playerName)}`));
+          load.disabled = true;
+          const query = new URLSearchParams(id == null ? { name: playerName } : { id });
+          const res = await act(null, () => api(`player/profile?terminal=1&${query}`));
           stop();
           if (mySeq !== seq || !out.isConnected) return;
+          load.disabled = false;
           if (!res) { out.textContent = 'Could not load the profile. Try again.'; return; }
           if (!res.found) { out.textContent = 'Player not found. Try a full name or a nickname like T-Mac.'; return; }
           mountTerminal(out, res, ideaBtn);
           wireIdeas(out); wireBrefButtons(out);
         };
-        $('#vp', panel).onsubmit = e => {
-          e.preventDefault();
-          runLookup(formData(e.target).name, $('button', e.target));
-        };
-        if (prefill) runLookup(prefill, null);
+        if (prefill) runLookup(prefill);
+        wirePlayerPicker(form, api('vault/players'), runLookup);
       } else if (name === 'compare') {
         panel.innerHTML = `<form class="row" id="vc"><input name="a" placeholder="First player (e.g. LeBron James)" value="LeBron James" required aria-label="First player"><input name="b" placeholder="Second player (e.g. Stephen Curry)" value="Stephen Curry" required aria-label="Second player"><button class="main">Compare</button></form><div id="vc-out" style="margin-top:16px"></div>`;
         let seq = 0;
