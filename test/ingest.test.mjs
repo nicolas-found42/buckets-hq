@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from './helper.mjs';
 import { feeds, teams, parseRss, storyUrl } from '../lib/feeds.mjs';
-import { countMentions, uniqueCoverage, googleSearches, googleTrendingPage, disambiguateTrendsPage, mergeGoogleSearches, readership, discussion, attention, videoFilter } from '../lib/signals.mjs';
+import { countMentions, uniqueCoverage, googleSearches, googleTrendingPage, disambiguateTrendsPage, mergeGoogleSearches, wikiTopPlayers, googleNewsTrends, readership, discussion, attention, videoFilter } from '../lib/signals.mjs';
 const { ingestNews, buildTrends, ruleTopic } = await import('../lib/ingest.mjs');
 
 test('every team has three publications and a channel with distinct names and URLs', () => {
@@ -158,6 +158,56 @@ test('social samples count authors once per entity without saving account IDs or
   const now = Date.now(), post = { account: { id: 'private' }, language: 'en', content: '<p>Lakers private</p>', created_at: new Date(now).toISOString() };
   const sample = discussion('Mastodon', [post, post, { ...post, account: { id: 'x', bot: true } }, { ...post, sensitive: true }, { ...post, created_at: '2000-01-01' }], [], now);
   assert.deepEqual(sample, { site: 'Mastodon', accounts: 1, names: [{ name: 'Lakers', accounts: 1 }] });
+
+  const bskyTop = discussion('Bluesky top', {
+    posts: [
+      { author: { did: 'did:1' }, record: { text: 'LeBron James still cooking', createdAt: new Date(now).toISOString() } },
+      { author: { did: 'did:1' }, record: { text: 'LeBron James again', createdAt: new Date(now).toISOString() } },
+      { author: { did: 'did:2' }, record: { text: 'Lakers defense', createdAt: new Date(now).toISOString() } },
+    ],
+  }, ['LeBron James'], now);
+  assert.equal(bskyTop.site, 'Bluesky top');
+  assert.equal(bskyTop.accounts, 2);
+  assert.deepEqual(bskyTop.names, [{ name: 'LeBron James', accounts: 1 }, { name: 'Lakers', accounts: 1 }]);
+
+  const lemmy = discussion('Lemmy c/nba', {
+    posts: [
+      { creator: { id: 10, bot_account: false }, post: { name: 'Celtics vs Knicks recap', body: '', published: new Date(now).toISOString() } },
+      { creator: { id: 11, bot_account: true }, post: { name: 'Celtics bot spam', body: '', published: new Date(now).toISOString() } },
+    ],
+  }, [], now);
+  assert.equal(lemmy.accounts, 1);
+  assert.ok(lemmy.names.some(n => n.name === 'Celtics'));
+});
+
+test('Wikipedia Top 1,000 player spikes and Google News NBA trends parse cleanly', () => {
+  const wiki = wikiTopPlayers({
+    items: [{
+      articles: [
+        { article: 'Main_Page', rank: 1, views: 5000000 },
+        { article: 'Special:Search', rank: 2, views: 900000 },
+        { article: 'Anthony_Davis', rank: 67, views: 43568 },
+        { article: 'Anthony_Davis_(basketball)', rank: 68, views: 2000 },
+        { article: 'Draymond_Green', rank: 56, views: 48400 },
+        { article: 'Random_Actor', rank: 90, views: 10000 },
+      ],
+    }],
+  }, ['Anthony Davis', 'Draymond Green'], '2026-12-29');
+  assert.deepEqual(wiki.map(w => [w.name, w.rank, w.views]), [
+    ['Anthony Davis', 67, 43568],
+    ['Draymond Green', 56, 48400],
+  ]);
+
+  const xml = `<rss><channel>
+    <item><title>Warriors trade for Anthony Davis - ESPN</title><link>https://news.google.com/articles/1</link><pubDate>Wed, 30 Dec 2026 18:00:00 GMT</pubDate><source>ESPN</source></item>
+    <item><title>Anthony Davis betting odds and promo code - OddsSite</title><link>https://news.google.com/articles/2</link><pubDate>Wed, 30 Dec 2026 18:00:00 GMT</pubDate></item>
+    <item><title>Warriors react to Anthony Davis move - Yahoo Sports</title><link>https://news.google.com/articles/3</link><pubDate>Wed, 30 Dec 2026 17:00:00 GMT</pubDate><source>Yahoo Sports</source></item>
+  </channel></rss>`;
+  const gn = googleNewsTrends(xml, ['Anthony Davis']);
+  assert.equal(gn.stories.length, 2);
+  assert.equal(gn.stories[0].title, 'Warriors trade for Anthony Davis');
+  assert.equal(gn.stories[0].source, 'ESPN');
+  assert.equal(gn.topics.find(t => t.name === 'Anthony Davis')?.sources.length, 2);
 });
 
 const days = Array.from({ length: 8 }, (_, i) => ({ timestamp: '2025010' + (i + 1) + '00', views: i === 7 ? 150 : 100 }));
@@ -340,11 +390,20 @@ test('different On SI team pages count as one outlet for a trend', async t => {
   assert.deepEqual(topics.find(t => t.name === 'Celtics').sources, ['On SI', 'CelticsBlog']);
 });
 
-test('a Trends pull keeps searches honest and empty when Google Trends is unavailable', async t => {
+test('a Trends pull keeps searches honest and empty when Google Trends is unavailable and aggregates podcast trends', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
   const date = '2026-12-27', published = new Date().toISOString();
-  db.setSnapshot('news', date, { items: [{ source: 'A', title: 'Lakers win', summary: 'Lakers beat Celtics', url: 'https://test.example/a', published }] });
+  db.setSnapshot('news', date, {
+    items: [
+      { source: 'A', title: 'Lakers win', summary: 'Lakers beat Celtics', url: 'https://test.example/a', published },
+      { source: 'The Ringer NBA Show', section: 'Podcasts', title: 'Lakers trade talk', summary: 'Discussing the Lakers', url: 'https://test.example/pod1', published },
+      { source: 'No Dunks', section: 'Podcasts', title: 'Lakers vs Celtics recap', summary: '', url: 'https://test.example/pod2', published },
+    ],
+  });
   const trends = await buildTrends(date);
   assert.deepEqual(trends.searches, []);
   assert.ok(trends.topics.some(x => x.name === 'Lakers'));
+  assert.equal(trends.podcasts.length, 2);
+  assert.equal(trends.podcastTopics[0].name, 'Lakers');
+  assert.equal(trends.podcastTopics[0].sources.length, 2);
 });

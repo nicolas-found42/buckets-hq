@@ -5,8 +5,9 @@ import {
   parseSchedulePage, readBrefPage, revealBrefHtml, setBrefFetcher,
 } from '../lib/bref.mjs';
 import {
-  canonicalPlayerName, extractDates, extractPlayerMentions, formatComparisonFact,
-  formatDossierFact, setWarehouseRunner, warehousePath,
+  WAREHOUSE_ARCHETYPES, canonicalPlayerName, extractDates, extractPlayerMentions,
+  formatComparisonFact, formatDossierFact, setWarehouseRunner, warehouseArchetypes,
+  warehousePath, warehouseRecords, warehouseRecordsBundle,
 } from '../lib/warehouse.mjs';
 
 afterEach(() => {
@@ -145,4 +146,37 @@ test('Warehouse nickname/alias extraction, date parsing, compact fact formatting
     if (prevRoot === undefined) delete process.env.HQ_ROOT; else process.env.HQ_ROOT = prevRoot;
     if (prevWh === undefined) delete process.env.NBA_WAREHOUSE_PATH; else process.env.NBA_WAREHOUSE_PATH = prevWh;
   }
+});
+
+test('warehouseRecordsBundle loads all 22 categories in one worker pass and warms per-category caches', async () => {
+  assert.equal(WAREHOUSE_ARCHETYPES.length, 18);
+  for (const k of ['draft_steals', 'playoff_risers', 'triple_double_monsters', 'five_by_five', 'suitcase_journeymen', 'ot_marathons', 'franchise_lifers']) {
+    assert.ok(WAREHOUSE_ARCHETYPES.includes(k), `missing archetype ${k}`);
+  }
+  const calls = [];
+  setWarehouseRunner(async (action, params) => {
+    calls.push(action);
+    if (action === 'records_bundle') {
+      return {
+        limit: params.limit,
+        queryMs: 42,
+        records: { top_scoring: [{ player: 'Wilt Chamberlain', pts: 100 }], upsets: [], mvp_races: [], salaries: [] },
+        archetypes: Object.fromEntries(WAREHOUSE_ARCHETYPES.map(k => [k, [{ kind: k }]])),
+      };
+    }
+    throw new Error(`unexpected individual worker call: ${action}`);
+  });
+  const first = await warehouseRecordsBundle(15);
+  assert.equal(first.cached, false);
+  assert.equal(first.records.top_scoring[0].pts, 100);
+  assert.deepEqual(calls, ['records_bundle']);
+
+  // Second bundle call and individual category lookups must hit the warmed cache with zero extra worker calls
+  const second = await warehouseRecordsBundle(15);
+  assert.equal(second.cached, true);
+  const topScoring = await warehouseRecords('top_scoring', 15);
+  assert.equal(topScoring.rows[0].pts, 100);
+  const steals = await warehouseArchetypes('draft_steals', 15, 0);
+  assert.equal(steals.rows[0].kind, 'draft_steals');
+  assert.deepEqual(calls, ['records_bundle']);
 });

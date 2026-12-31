@@ -264,8 +264,17 @@ export const views = {
     return { html: `${head}${note}${inactive}${news.errors?.length ? `<details><summary>${news.errors.length} feed issues · showing saved stories where available</summary>${esc(news.errors.join(', '))}</details>` : ''}<ul class="list">${list.map(i => wireStory(i, names[i.topic])).join('') || '<li>No stories here right now.</li>'}</ul>${inj}${mov}`, wire };
   },
   trends(S, [view = 'coverage']) {
-    const t = S.trends, { topics, searches = [], videos = [], wikipedia = [], social = [] } = t;
-    const tabs = { coverage: 'News coverage', searches: 'Google searches', video: 'YouTube', wiki: 'Wikipedia', social: 'Social' };
+    const t = S.trends, { topics = [], searches = [], videos = [], podcasts = [], podcastTopics = [], wikipedia = [], wikiPlayers = [], social = [] } = t;
+    const gnews = t.googleNews || { topics: [], stories: [] };
+    const tabs = {
+      coverage: 'News coverage',
+      searches: 'Google searches',
+      gnews: 'Google News',
+      video: 'YouTube',
+      podcasts: 'Podcasts',
+      wiki: 'Wikipedia',
+      social: 'Social',
+    };
     const link = (url, title) => url ? `<a href="${href(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title);
     const list = rows => rows.length ? `<ul class="list">${rows.join('')}</ul>` : '<p class="quiet">No matches in this pull.</p>';
     const row = (title, url, detail, pillar) => `<li><span><b>${link(url, title)}</b><br><span class="quiet">${esc(detail)}</span></span>
@@ -282,11 +291,22 @@ export const views = {
         ? `NBA matches in Google’s 24-hour trending lists (${esc(t.pageMarkets.join(', '))}) and live feeds across checked markets.`
         : 'NBA matches in Google’s trending searches.'} Traffic is approximate.${t.markets ? ' Markets checked · ' + esc(t.markets.join(', ')) : ''}</p>
         ${list(searches.map(q => row(q.term || q.name || q.title || String(q), q.url, [q.market || 'US', q.traffic, q.about].filter(Boolean).join(' · '), 'news')))}`,
+      gnews: () => `<p class="quiet">NBA stories surfacing across Google News in the last 24 hours, independent of our RSS source list.</p>
+        ${gnews.topics?.length ? `<h2>Top names in Google News</h2>${trendBars(gnews.topics.slice(0, 10), true)}` : ''}
+        <h2>Top headlines</h2>
+        ${list((gnews.stories || []).map(s => row(s.title, s.url, [s.source, s.published && ago(s.published)].filter(Boolean).join(' · '), 'news')))}`,
       video: () => `<p class="quiet">Most viewed among recent uploads in the last seven days. Channel page dates and views are estimates.</p>
         ${list(videos.map(v => row(v.title, v.url, `${v.source} · ${v.approximate ? '≈' : ''}${fmt(v.views)} views · ${ago(v.published)}`, 'meme')))}`,
-      wiki: () => `<p class="quiet">Daily views of team pages on English Wikipedia compared with the previous seven days’ average. Data can lag by a day or two.</p>
+      podcasts: () => `<p class="quiet">Topics and latest episodes across tracked NBA podcasts over the last seven days.</p>
+        ${podcastTopics.length ? `<h2>Most discussed on NBA podcasts</h2>${trendBars(podcastTopics.slice(0, 10), true)}` : ''}
+        <h2>Recent episodes</h2>
+        ${list(podcasts.map(p => row(p.title, p.url, [p.source, p.published && ago(p.published), p.summary].filter(Boolean).join(' · '), 'talk')))}`,
+      wiki: () => `<p class="quiet">Daily English Wikipedia readership: NBA players spiking into Wikipedia’s overall Top 1,000, plus 30 NBA team pages compared against their 7-day average. Data can lag by a day or two.</p>
+        ${wikiPlayers.length ? `<h2>Trending NBA players in Wikipedia’s Top 1,000</h2>
+          ${list(wikiPlayers.map(w => row(w.name, w.url, [w.rank != null ? `#${w.rank} overall on Wikipedia` : '', `${fmt(w.views)} views`, w.date && shortDay(w.date)].filter(Boolean).join(' · '), 'spotlight')))}` : ''}
+        <h2>Team page readership</h2>
         ${list(wikipedia.map(w => row(w.team, w.url, `${changes(w.change)} · ${shortDay(w.date)} · ${fmt(w.views)} views · ${fmt(w.average)} daily average`, 'talk')))}`,
-      social: () => `<p class="quiet">Accounts mentioning each name in a sample of recent English #NBA posts. Each account counts once per name on each platform.</p>
+      social: () => `<p class="quiet">Accounts mentioning each name across recent English NBA discussion on Bluesky (latest #NBA and top NBA posts), Mastodon (#nba) and Lemmy (c/nba). Each account counts once per name on each platform.</p>
         <div class="cols">${social.map(s => `<section><h2>${esc(s.site)} · ${s.accounts} accounts</h2>
           ${list(s.names.map(n => row(n.name, '', `${n.accounts} of ${s.accounts} ${s.site} accounts`, 'meme')))}</section>`).join('') || 'No samples in this pull.'}</div>`,
     };

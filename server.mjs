@@ -39,7 +39,7 @@ import { receipt } from './lib/daily.mjs';
 import { developIdea } from './lib/develop.mjs';
 import { refineIdea } from './lib/refine.mjs';
 import { startWriting, chooseWriter, stopWriting, makeNext, pauseWriting, writing, writers, recoverWriting } from './lib/writer.mjs';
-import { comparePlayers, extractPlayerMentions, gameBoxscore, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseStatus } from './lib/warehouse.mjs';
+import { comparePlayers, extractPlayerMentions, gameBoxscore, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseRecordsBundle, warehouseStatus } from './lib/warehouse.mjs';
 import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './lib/franchises.mjs';
 import { getPlayerProfile } from './lib/player-profile.mjs';
 import { readBrefPage } from './lib/bref.mjs';
@@ -256,6 +256,11 @@ const routes = {
   },
   'GET /api/vault/compare': async (_, q) => comparePlayers(need(q.get('a'), 'First player'), need(q.get('b'), 'Second player')),
   'GET /api/vault/game': async (_, q) => gameBoxscore({ date: day(q.get('date')), ...(q.get('team') && { team: q.get('team') }), ...(q.get('player') && { player: q.get('player') }) }),
+  'GET /api/vault/records-bundle': async (_, q) => {
+    const limit = Math.min(25, Math.max(1, Number(q.get('limit')) || 15));
+    const res = await warehouseRecordsBundle(limit);
+    return res || { limit, records: {}, archetypes: {}, cached: false, totalMs: 0 };
+  },
   'GET /api/vault/records': async (_, q) => {
     const kind = q.get('kind') || 'top_scoring';
     if (!['top_scoring', 'upsets', 'mvp_races', 'salaries'].includes(kind)) throw fail(400, 'Choose top_scoring, upsets, mvp_races, or salaries.');

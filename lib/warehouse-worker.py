@@ -428,18 +428,182 @@ def _act_player_dossier(con, _real: str, params: dict) -> dict:
     }
 
 
+def _compare_profile(con, person_id: int) -> dict:
+    # Full Regular + Playoffs splits (shooting, defense, win%, milestones)
+    rows = con.execute(
+        """
+        SELECT g.season_type, count(*) AS gp,
+               sum(CASE WHEN pgs.is_win THEN 1 ELSE 0 END) AS wins,
+               round(avg(pgs.points), 1), round(avg(pgs.reb), 1), round(avg(pgs.assists), 1),
+               round(avg(pgs.steals), 1), round(avg(pgs.blocks), 1), round(avg(pgs.turnovers), 1),
+               round(avg(pgs.num_minutes), 1),
+               round(100.0 * sum(pgs.fgm) / NULLIF(sum(pgs.fga), 0), 1),
+               round(100.0 * sum(pgs.fg3m) / NULLIF(sum(pgs.fg3a), 0), 1),
+               round(100.0 * sum(pgs.ftm) / NULLIF(sum(pgs.fta), 0), 1),
+               round(100.0 * sum(pgs.points) / NULLIF(2.0 * (sum(pgs.fga) + 0.44 * sum(pgs.fta)), 0), 1),
+               sum(COALESCE(pgs.points, 0)),
+               sum(CASE WHEN pgs.points >= 40 THEN 1 ELSE 0 END),
+               sum(CASE WHEN pgs.points >= 50 THEN 1 ELSE 0 END),
+               sum(CASE WHEN (
+                   (CASE WHEN COALESCE(pgs.points, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.reb, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.assists, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.steals, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.blocks, 0) >= 10 THEN 1 ELSE 0 END)
+               ) >= 3 THEN 1 ELSE 0 END)
+        FROM core.fact_player_game_stats pgs
+        JOIN core.dim_game g USING (game_id)
+        WHERE pgs.person_id = ? AND g.season_type IN ('Regular', 'Playoffs')
+          AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0 OR COALESCE(pgs.fga, 0) > 0)
+        GROUP BY 1
+        """,
+        [person_id],
+    ).fetchall()
+    splits = {}
+    for r in rows:
+        gp = int(r[1])
+        wins = int(r[2] or 0)
+        splits[r[0]] = {
+            "games": gp, "wins": wins, "losses": gp - wins,
+            "winPct": round(100.0 * wins / gp, 1) if gp else None,
+            "ppg": r[3], "rpg": r[4], "apg": r[5],
+            "spg": r[6], "bpg": r[7], "tov": r[8], "mpg": r[9],
+            "fgPct": r[10], "fg3Pct": r[11], "ftPct": r[12], "tsPct": r[13],
+            "totalPts": int(r[14] or 0),
+            "games40": int(r[15] or 0), "games50": int(r[16] or 0),
+            "tripleDoubles": int(r[17] or 0),
+        }
+
+    # Peak regular-season scoring year (min 40 games)
+    pk = con.execute(
+        """
+        SELECT g.season_year, count(*) AS gp, round(avg(pgs.points), 1) AS ppg,
+               round(avg(pgs.reb), 1), round(avg(pgs.assists), 1),
+               round(100.0 * sum(pgs.fgm) / NULLIF(sum(pgs.fga), 0), 1),
+               round(100.0 * sum(pgs.fg3m) / NULLIF(sum(pgs.fg3a), 0), 1),
+               round(100.0 * sum(pgs.points) / NULLIF(2.0 * (sum(pgs.fga) + 0.44 * sum(pgs.fta)), 0), 1)
+        FROM core.fact_player_game_stats pgs
+        JOIN core.dim_game g USING (game_id)
+        WHERE pgs.person_id = ? AND g.season_type = 'Regular'
+          AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+        GROUP BY 1 HAVING count(*) >= 40
+        ORDER BY ppg DESC LIMIT 1
+        """,
+        [person_id],
+    ).fetchone()
+    peak_season = {
+        "season": pk[0], "games": int(pk[1]), "ppg": pk[2], "rpg": pk[3], "apg": pk[4],
+        "fgPct": pk[5], "fg3Pct": pk[6], "tsPct": pk[7],
+    } if pk else None
+
+    # Best playoff run (min 8 playoff games)
+    pk_po = con.execute(
+        """
+        SELECT g.season_year, count(*) AS gp, round(avg(pgs.points), 1) AS ppg,
+               round(avg(pgs.reb), 1), round(avg(pgs.assists), 1),
+               round(100.0 * sum(pgs.points) / NULLIF(2.0 * (sum(pgs.fga) + 0.44 * sum(pgs.fta)), 0), 1)
+        FROM core.fact_player_game_stats pgs
+        JOIN core.dim_game g USING (game_id)
+        WHERE pgs.person_id = ? AND g.season_type = 'Playoffs'
+          AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+        GROUP BY 1 HAVING count(*) >= 8
+        ORDER BY ppg DESC LIMIT 1
+        """,
+        [person_id],
+    ).fetchone()
+    peak_playoffs = {
+        "season": pk_po[0], "games": int(pk_po[1]), "ppg": pk_po[2],
+        "rpg": pk_po[3], "apg": pk_po[4], "tsPct": pk_po[5],
+    } if pk_po else None
+
+    # Best estimated impact season (1996+ eras)
+    est = con.execute(
+        """
+        SELECT season_year, round(e_net_rating, 1), round(e_off_rating, 1), round(e_def_rating, 1), round(e_usg_pct * 100, 1)
+        FROM core.fact_player_season_estimated
+        WHERE person_id = ? AND gp >= 40 AND e_net_rating IS NOT NULL
+        ORDER BY e_net_rating DESC LIMIT 1
+        """,
+        [person_id],
+    ).fetchone()
+    best_impact = {
+        "season": est[0], "netRating": est[1], "offRating": est[2], "defRating": est[3], "usgPct": est[4],
+    } if est else None
+
+    # Shot profile + clutch shooting (1996+ eras with shot tracking)
+    sh = con.execute(
+        """
+        SELECT count(*) AS fga,
+               round(100.0 * sum(CASE WHEN shot_value = 3 THEN 1 ELSE 0 END) / NULLIF(count(*), 0), 1),
+               round(100.0 * sum(CASE WHEN distance_feet <= 5 THEN 1 ELSE 0 END) / NULLIF(count(*), 0), 1),
+               round(avg(distance_feet), 1),
+               sum(CASE WHEN period >= 4 AND seconds_remaining <= 120 THEN 1 ELSE 0 END),
+               round(100.0 * sum(CASE WHEN period >= 4 AND seconds_remaining <= 120 AND made THEN 1 ELSE 0 END)
+                     / NULLIF(sum(CASE WHEN period >= 4 AND seconds_remaining <= 120 THEN 1 ELSE 0 END), 0), 1)
+        FROM core.fact_shot WHERE person_id = ?
+        """,
+        [person_id],
+    ).fetchone()
+    shot_profile = {
+        "fga": int(sh[0]), "rate3p": sh[1], "rateRim": sh[2], "avgDist": sh[3],
+        "clutchFga": int(sh[4] or 0), "clutchFgPct": sh[5],
+    } if sh and sh[0] and int(sh[0]) >= 100 else None
+
+    # Major award counts
+    all_nba = con.execute(
+        "SELECT count(*), sum(CASE WHEN lower(COALESCE(honor_team,'')) LIKE '%1st%' OR honor_team = '1' THEN 1 ELSE 0 END) FROM core.fact_player_honor WHERE person_id = ? AND lower(honor) LIKE '%all-nba%'",
+        [person_id],
+    ).fetchone()
+    all_def = con.execute(
+        "SELECT count(*) FROM core.fact_player_honor WHERE person_id = ? AND lower(honor) LIKE '%def%'",
+        [person_id],
+    ).fetchone()[0]
+    major_awards = con.execute(
+        "SELECT lower(award), count(*) FROM core.fact_award_vote WHERE person_id = ? AND winner = true GROUP BY 1",
+        [person_id],
+    ).fetchall()
+    award_map = {r[0]: int(r[1]) for r in major_awards}
+
+    return {
+        "splits": splits,
+        "peakSeason": peak_season,
+        "peakPlayoffs": peak_playoffs,
+        "bestImpact": best_impact,
+        "shotProfile": shot_profile,
+        "awards": {
+            "mvps": award_map.get("nba mvp", 0) + award_map.get("aba mvp", 0),
+            "dpoy": award_map.get("nba dpoy", 0) + award_map.get("dpoy", 0),
+            "roy": award_map.get("nba roy", 0) + award_map.get("aba roy", 0) + award_map.get("baa roy", 0),
+            "smoy": award_map.get("nba smoy", 0),
+            "mip": award_map.get("nba mip", 0),
+            "clutchPoy": award_map.get("nba clutch_poy", 0),
+            "allNba": int(all_nba[0] or 0) if all_nba else 0,
+            "allNbaFirst": int(all_nba[1] or 0) if all_nba else 0,
+            "allDef": int(all_def or 0),
+        },
+    }
+
+
 def _act_compare_players(con, real: str, params: dict) -> dict:
     a = _act_player_dossier(con, real, {"personId": params.get("personA"), "name": params.get("nameA")})
     b = _act_player_dossier(con, real, {"personId": params.get("personB"), "name": params.get("nameB")})
     if not a.get("found") or not b.get("found"):
         return {"found": False, "a": a, "b": b}
     id_a, id_b = a["player"]["personId"], b["player"]["personId"]
+    a["profile"] = _compare_profile(con, id_a)
+    b["profile"] = _compare_profile(con, id_b)
     h2h = con.execute(
         """
         SELECT g.season_type, count(*) AS games,
                sum(CASE WHEN pa.is_win THEN 1 ELSE 0 END) AS wins_a,
                round(avg(pa.points), 1), round(avg(pa.reb), 1), round(avg(pa.assists), 1),
-               round(avg(pb.points), 1), round(avg(pb.reb), 1), round(avg(pb.assists), 1)
+               round(avg(pa.steals), 1), round(avg(pa.blocks), 1),
+               round(100.0 * sum(pa.fgm) / NULLIF(sum(pa.fga), 0), 1),
+               round(100.0 * sum(pa.fg3m) / NULLIF(sum(pa.fg3a), 0), 1),
+               round(avg(pb.points), 1), round(avg(pb.reb), 1), round(avg(pb.assists), 1),
+               round(avg(pb.steals), 1), round(avg(pb.blocks), 1),
+               round(100.0 * sum(pb.fgm) / NULLIF(sum(pb.fga), 0), 1),
+               round(100.0 * sum(pb.fg3m) / NULLIF(sum(pb.fg3a), 0), 1)
         FROM core.fact_player_game_stats pa
         JOIN core.fact_player_game_stats pb ON pa.game_id = pb.game_id AND pa.team_id <> pb.team_id
         JOIN core.dim_game g ON g.game_id = pa.game_id
@@ -450,6 +614,59 @@ def _act_compare_players(con, real: str, params: dict) -> dict:
         """,
         [id_a, id_b],
     ).fetchall()
+    top_meetings = con.execute(
+        """
+        SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type,
+               COALESCE(tl_a.season_abbreviation, ta.abbreviation),
+               COALESCE(tl_b.season_abbreviation, tb.abbreviation),
+               pa.points, pa.reb, pa.assists, pa.fgm, pa.fga, pa.is_win,
+               pb.points, pb.reb, pb.assists, pb.fgm, pb.fga,
+               r.away_score, r.home_score, tsi.source_key
+        FROM core.fact_player_game_stats pa
+        JOIN core.fact_player_game_stats pb ON pa.game_id = pb.game_id AND pa.team_id <> pb.team_id
+        JOIN core.dim_game g ON g.game_id = pa.game_id
+        LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+        LEFT JOIN core.dim_team ta ON ta.team_id = pa.team_id
+        LEFT JOIN core.dim_team tb ON tb.team_id = pb.team_id
+        LEFT JOIN core.game_team_labels tl_a ON tl_a.game_id = g.game_id AND tl_a.team_id = pa.team_id
+        LEFT JOIN core.game_team_labels tl_b ON tl_b.game_id = g.game_id AND tl_b.team_id = pb.team_id
+        LEFT JOIN (
+            SELECT team_id, season_end_year, source_key
+            FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+        ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+        WHERE pa.person_id = ? AND pb.person_id = ? AND g.season_type IN ('Regular', 'Playoffs')
+          AND (COALESCE(pa.num_minutes, 0) > 0 OR COALESCE(pa.points, 0) > 0)
+          AND (COALESCE(pb.num_minutes, 0) > 0 OR COALESCE(pb.points, 0) > 0)
+        ORDER BY (CASE WHEN g.season_type = 'Playoffs' THEN 15 ELSE 0 END + COALESCE(pa.points, 0) + COALESCE(pb.points, 0)) DESC, g.game_date DESC
+        LIMIT 6
+        """,
+        [id_a, id_b],
+    ).fetchall()
+    matchups = con.execute(
+        """
+        SELECT off_player_id, def_player_id, sum(gp), round(sum(partial_poss), 1),
+               sum(player_pts), sum(matchup_fgm), sum(matchup_fga), sum(matchup_tov)
+        FROM core.fact_season_matchup
+        WHERE (off_player_id = ? AND def_player_id = ?) OR (off_player_id = ? AND def_player_id = ?)
+        GROUP BY 1, 2
+        """,
+        [id_a, id_b, id_b, id_a],
+    ).fetchall()
+    direct_matchup = []
+    for m in matchups:
+        fga = int(m[6] or 0)
+        fgm = int(m[5] or 0)
+        direct_matchup.append({
+            "offName": a["player"]["name"] if m[0] == id_a else b["player"]["name"],
+            "defName": b["player"]["name"] if m[1] == id_b else a["player"]["name"],
+            "games": int(m[2] or 0),
+            "possessions": m[3],
+            "pts": int(m[4] or 0),
+            "fgm": fgm, "fga": fga,
+            "fgPct": round(100.0 * fgm / fga, 1) if fga else None,
+            "tov": int(m[7] or 0),
+        })
     return {
         "found": True,
         "coverageThrough": a["coverageThrough"],
@@ -458,11 +675,21 @@ def _act_compare_players(con, real: str, params: dict) -> dict:
         "headToHead": [
             {
                 "seasonType": r[0], "games": int(r[1]), "winsA": int(r[2] or 0), "winsB": int(r[1] - (r[2] or 0)),
-                "aAvg": {"ppg": r[3], "rpg": r[4], "apg": r[5]},
-                "bAvg": {"ppg": r[6], "rpg": r[7], "apg": r[8]},
+                "aAvg": {"ppg": r[3], "rpg": r[4], "apg": r[5], "spg": r[6], "bpg": r[7], "fgPct": r[8], "fg3Pct": r[9]},
+                "bAvg": {"ppg": r[10], "rpg": r[11], "apg": r[12], "spg": r[13], "bpg": r[14], "fgPct": r[15], "fg3Pct": r[16]},
             }
             for r in h2h
         ],
+        "topMeetings": [
+            {
+                "date": r[0], "seasonType": r[1], "teamA": r[2], "teamB": r[3],
+                "aPts": r[4], "aReb": r[5], "aAst": r[6], "aFgm": r[7], "aFga": r[8], "aWon": bool(r[9]),
+                "bPts": r[10], "bReb": r[11], "bAst": r[12], "bFgm": r[13], "bFga": r[14],
+                "awayScore": r[15], "homeScore": r[16], "brefUrl": _bref_box_url(r[0], r[17]) or "",
+            }
+            for r in top_meetings
+        ],
+        "directMatchup": direct_matchup,
     }
 
 
@@ -1051,6 +1278,13 @@ ARCHETYPE_KINDS = (
     "crowded_jerseys",
     "ghost_arenas",
     "bargain_stars",
+    "draft_steals",
+    "playoff_risers",
+    "triple_double_monsters",
+    "five_by_five",
+    "suitcase_journeymen",
+    "ot_marathons",
+    "franchise_lifers",
 )
 
 
@@ -1431,13 +1665,14 @@ def _act_story_archetypes(con, _real: str, params: dict) -> dict:
     if kind == "ghost_arenas":
         rows = con.execute(
             """
-            SELECT g.arena_name, g.arena_city, g.arena_state, count(*) AS games,
+            SELECT g.arena_name, COALESCE(NULLIF(g.arena_city, ''), '') AS city,
+                   max(NULLIF(g.arena_state, '')) AS state, count(*) AS games,
                    min(strftime(g.game_date, '%Y-%m-%d')), max(strftime(g.game_date, '%Y-%m-%d'))
             FROM core.dim_game g
-            WHERE g.arena_name IS NOT NULL AND g.arena_name <> '' AND g.season_type = 'Regular'
-            GROUP BY 1, 2, 3
-            HAVING count(*) BETWEEN 1 AND 3
-            ORDER BY max(g.game_date) DESC
+            WHERE g.arena_name IS NOT NULL AND g.arena_name <> '' AND g.season_type IN ('Regular', 'Playoffs')
+            GROUP BY 1, 2
+            HAVING count(*) BETWEEN 1 AND 8
+            ORDER BY games ASC, max(g.game_date) DESC
             LIMIT ? OFFSET ?
             """,
             [limit, offset],
@@ -1486,7 +1721,289 @@ def _act_story_archetypes(con, _real: str, params: dict) -> dict:
             ],
         }
 
+    if kind == "draft_steals":
+        rows = con.execute(
+            """
+            WITH latest_pick AS (
+                SELECT person_id, draft_year, overall_pick, team_id
+                FROM core.fact_draft_pick
+                WHERE overall_pick IS NOT NULL
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY draft_year DESC, overall_pick ASC) = 1
+            ),
+            career AS (
+                SELECT person_id, count(*) AS gp, round(avg(points), 1) AS ppg
+                FROM core.fact_player_game_stats
+                WHERE points IS NOT NULL AND (COALESCE(num_minutes, 0) > 0 OR points > 0)
+                GROUP BY 1 HAVING count(*) >= 100
+            ),
+            asg AS (SELECT person_id, count(*) AS all_stars FROM core.fact_all_star_selection GROUP BY 1),
+            mvps AS (SELECT person_id, count(*) AS mvps FROM core.fact_award_vote WHERE award = 'nba mvp' AND winner = true GROUP BY 1)
+            SELECT dp.draft_year, dp.overall_pick, p.display_name, t.display_name,
+                   COALESCE(a.all_stars, 0), COALESCE(m.mvps, 0), c.ppg, c.gp,
+                   (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+            FROM latest_pick dp
+            JOIN core.dim_person p USING (person_id)
+            JOIN career c USING (person_id)
+            LEFT JOIN core.dim_team t ON t.team_id = dp.team_id
+            LEFT JOIN asg a USING (person_id)
+            LEFT JOIN mvps m USING (person_id)
+            WHERE dp.draft_year >= 1970 AND dp.overall_pick >= 30 AND (COALESCE(a.all_stars, 0) >= 1 OR c.ppg >= 15.0)
+            ORDER BY COALESCE(m.mvps, 0) * 20 + COALESCE(a.all_stars, 0) * 4 + c.ppg DESC, dp.overall_pick DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "draftYear": int(r[0]), "pick": int(r[1]), "player": r[2], "team": r[3] or "",
+                    "allStars": int(r[4]), "mvps": int(r[5]), "careerPpg": r[6], "careerGames": int(r[7]),
+                    "brefUrl": _bref_player_url(r[8]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "playoff_risers":
+        rows = con.execute(
+            """
+            WITH agg AS (
+                SELECT person_id, g.season_type, count(*) AS gp, avg(points) AS ppg
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_game g USING (game_id)
+                WHERE g.season_type IN ('Regular', 'Playoffs') AND (COALESCE(num_minutes, 0) > 0 OR points > 0)
+                GROUP BY 1, 2
+            )
+            SELECT p.display_name, p.from_year, p.to_year,
+                   round(r.ppg, 1), round(po.ppg, 1), round(po.ppg - r.ppg, 1) AS diff, po.gp,
+                   (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+            FROM agg r
+            JOIN agg po ON r.person_id = po.person_id AND r.season_type = 'Regular' AND po.season_type = 'Playoffs'
+            JOIN core.dim_person p ON p.person_id = r.person_id
+            WHERE r.gp >= 200 AND po.gp >= 30 AND po.ppg >= 15.0
+            ORDER BY diff DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "player": r[0], "fromYear": r[1], "toYear": r[2],
+                    "regPpg": r[3], "poPpg": r[4], "diff": r[5], "poGames": int(r[6]),
+                    "brefUrl": _bref_player_url(r[7]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "triple_double_monsters":
+        rows = con.execute(
+            """
+            SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type, p.display_name,
+                   COALESCE(tl_p.season_team_name, tp.display_name),
+                   COALESCE(tl_o.season_team_name, op.display_name),
+                   pgs.points, pgs.reb, pgs.assists, pgs.is_win, tsi.source_key
+            FROM core.fact_player_game_stats pgs
+            JOIN core.dim_person p USING (person_id)
+            JOIN core.dim_game g USING (game_id)
+            LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+            LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+            LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+            LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+            LEFT JOIN (
+                SELECT team_id, season_end_year, source_key
+                FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+            ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+            WHERE g.season_type IN ('Regular', 'Playoffs')
+              AND pgs.points >= 30 AND pgs.reb >= 10 AND pgs.assists >= 10
+              AND (pgs.points >= 45 OR (pgs.reb >= 18 AND pgs.assists >= 15))
+            ORDER BY (pgs.points + pgs.reb + pgs.assists) DESC, g.game_date DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "date": r[0], "seasonType": r[1], "player": r[2], "team": r[3], "opponent": r[4],
+                    "pts": r[5], "reb": r[6], "ast": r[7], "isWin": bool(r[8]) if r[8] is not None else None,
+                    "brefUrl": _bref_box_url(r[0], r[9]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "five_by_five":
+        rows = con.execute(
+            """
+            SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type, p.display_name,
+                   COALESCE(tl_p.season_team_name, tp.display_name),
+                   COALESCE(tl_o.season_team_name, op.display_name),
+                   pgs.points, pgs.reb, pgs.assists, pgs.steals, pgs.blocks, tsi.source_key
+            FROM core.fact_player_game_stats pgs
+            JOIN core.dim_person p USING (person_id)
+            JOIN core.dim_game g USING (game_id)
+            LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+            LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+            LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+            LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+            LEFT JOIN (
+                SELECT team_id, season_end_year, source_key
+                FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+            ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+            WHERE g.season_type IN ('Regular', 'Playoffs')
+              AND pgs.points >= 5 AND pgs.reb >= 5 AND pgs.assists >= 5 AND pgs.steals >= 5 AND pgs.blocks >= 5
+            ORDER BY (pgs.points + pgs.reb + pgs.assists + pgs.steals + pgs.blocks) DESC, g.game_date DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "date": r[0], "seasonType": r[1], "player": r[2], "team": r[3], "opponent": r[4],
+                    "pts": r[5], "reb": r[6], "ast": r[7], "stl": r[8], "blk": r[9],
+                    "brefUrl": _bref_box_url(r[0], r[10]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "suitcase_journeymen":
+        rows = con.execute(
+            """
+            SELECT p.display_name, count(DISTINCT pgs.team_id) AS teams, count(*) AS gp,
+                   min(g.season_year), max(g.season_year),
+                   (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+            FROM core.fact_player_game_stats pgs
+            JOIN core.dim_person p USING (person_id)
+            JOIN core.dim_game g USING (game_id)
+            WHERE g.season_type = 'Regular' AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+            GROUP BY p.person_id, p.display_name
+            HAVING count(DISTINCT pgs.team_id) >= 10
+            ORDER BY teams DESC, gp DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "player": r[0], "teams": int(r[1]), "games": int(r[2]),
+                    "fromSeason": r[3], "toSeason": r[4],
+                    "brefUrl": _bref_player_url(r[5]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "ot_marathons":
+        rows = con.execute(
+            """
+            WITH periods AS (
+                SELECT game_id, max(period_number) AS max_p
+                FROM core.fact_game_period_score
+                GROUP BY 1
+                HAVING max(period_number) >= 7
+            )
+            SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type,
+                   COALESCE(tl_a.season_team_name, ta.display_name), r.away_score,
+                   COALESCE(tl_h.season_team_name, th.display_name), r.home_score,
+                   (pr.max_p - 4) AS ots, tsi.source_key
+            FROM periods pr
+            JOIN core.dim_game g USING (game_id)
+            JOIN core.fact_game_result r USING (game_id)
+            LEFT JOIN core.dim_team th ON th.team_id = g.home_team_id
+            LEFT JOIN core.dim_team ta ON ta.team_id = g.away_team_id
+            LEFT JOIN core.game_team_labels tl_h ON tl_h.game_id = g.game_id AND tl_h.side = 'home'
+            LEFT JOIN core.game_team_labels tl_a ON tl_a.game_id = g.game_id AND tl_a.side = 'away'
+            LEFT JOIN (
+                SELECT team_id, season_end_year, source_key
+                FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+            ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+            WHERE g.season_type IN ('Regular', 'Playoffs')
+            ORDER BY pr.max_p DESC, (r.away_score + r.home_score) DESC, g.game_date DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "date": r[0], "seasonType": r[1],
+                    "awayTeam": r[2], "awayScore": r[3],
+                    "homeTeam": r[4], "homeScore": r[5],
+                    "overtimes": int(r[6]),
+                    "brefUrl": _bref_box_url(r[0], r[7]) or "",
+                }
+                for r in rows
+            ],
+        }
+
+    if kind == "franchise_lifers":
+        rows = con.execute(
+            """
+            WITH player_teams AS (
+                SELECT pgs.person_id, count(DISTINCT pgs.team_id) AS nteams,
+                       min(pgs.team_id) AS team_id, count(*) AS gp, round(avg(pgs.points), 1) AS ppg,
+                       min(g.season_year) AS first_s, max(g.season_year) AS last_s
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_game g USING (game_id)
+                WHERE g.season_type = 'Regular' AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+                GROUP BY 1
+                HAVING count(DISTINCT pgs.team_id) = 1 AND count(*) >= 900
+            )
+            SELECT p.display_name, t.display_name, pt.gp, pt.ppg, pt.first_s, pt.last_s,
+                   (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+            FROM player_teams pt
+            JOIN core.dim_person p USING (person_id)
+            JOIN core.dim_team t USING (team_id)
+            ORDER BY pt.gp DESC
+            LIMIT ? OFFSET ?
+            """,
+            [limit, offset],
+        ).fetchall()
+        return {
+            "archetype": kind,
+            "rows": [
+                {
+                    "player": r[0], "team": r[1], "games": int(r[2]), "ppg": r[3],
+                    "fromSeason": r[4], "toSeason": r[5],
+                    "brefUrl": _bref_player_url(r[6]) or "",
+                }
+                for r in rows
+            ],
+        }
+
     return {"archetype": kind, "rows": []}
+
+
+def _act_records_bundle(con, real: str, params: dict) -> dict:
+    """Runs all Stats Vault records and story archetypes inside a single DuckDB connection."""
+    t0 = time.perf_counter()
+    limit = max(1, min(int(params.get("limit") or 15), 25))
+    records = {}
+    for kind in ("top_scoring", "upsets", "mvp_races", "salaries"):
+        records[kind] = _act_records(con, real, {"kind": kind, "limit": limit})["rows"]
+    archetypes = {}
+    for kind in ARCHETYPE_KINDS:
+        archetypes[kind] = _act_story_archetypes(con, real, {"archetype": kind, "limit": limit, "offset": 0})["rows"]
+    return {
+        "limit": limit,
+        "records": records,
+        "archetypes": archetypes,
+        "queryMs": int((time.perf_counter() - t0) * 1000),
+    }
 
 
 def _act_player_collisions(con, _real: str, params: dict) -> dict:
@@ -1866,6 +2383,7 @@ DB_ACTIONS = {
     "game_boxscore": _act_game_boxscore,
     "on_this_day": _act_on_this_day,
     "records": _act_records,
+    "records_bundle": _act_records_bundle,
     "fuel_context": _act_fuel_context,
     "story_archetypes": _act_story_archetypes,
     "player_collisions": _act_player_collisions,
