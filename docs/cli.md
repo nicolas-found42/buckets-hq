@@ -138,7 +138,7 @@ First open can run the automatic pass before the explicit one. Check `imported`,
 
 ### transcript
 
-`transcript <wire-url> [words]` reads timestamped English captions for a YouTube upload or supported podcast in the latest [News wire](README.md#local-database) snapshot. Quote the exact item URL. Optional words filter passages by case-insensitive substring. Video captions require yt-dlp. Podcast tracks must come from Omny, Spreaker or the supported public transcript bucket. Unavailable or oversized tracks return an error. A YouTube rate limit pauses new caption downloads for 15 minutes. Use the dashboard’s Transcript action to import timed captions during the pause. Only passages you save as ideas persist to disk after retrieval.
+`transcript <wire-url> [words]` reads timestamped English captions for a YouTube upload or supported podcast in the latest [News wire](README.md#local-database) snapshot. Quote the exact item URL. Optional words filter passages by case-insensitive substring. Video captions require yt-dlp. Podcast tracks must come from Omny, Spreaker, Buzzsprout or the supported public transcript bucket. Unavailable or oversized tracks return an error. A YouTube rate limit pauses new caption downloads for 15 minutes. Use the dashboard’s Transcript action to import timed captions during the pause. The transcript command saves no passages. Player profiles separately retain matching excerpts and timestamps in the local database.
 
 ### read
 

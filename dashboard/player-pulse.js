@@ -12,6 +12,11 @@ const spread = a => {
   return Math.sqrt(mean(a.map(x => (x-avg)**2)));
 };
 export const confidence = n => n >= 100 ? 'HIGH' : n >= 20 ? 'MED' : 'LOW';
+export function mentionImpact({ tier, net, pickups }) {
+  const tierWeight = (5 - Number(tier?.[1] || 1)) * 9;
+  return Math.min(100, Math.round(15 + tierWeight + Math.abs(net || 0) * .25 + 10 * Math.log1p(pickups || 0)));
+}
+
 export function tone(items) {
   const scored = items.filter(m => m.net != null);
   const weight = m => [1,.95,.8,.55][tiers.indexOf(m.tier)] || 1;

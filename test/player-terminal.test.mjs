@@ -594,11 +594,18 @@ test('Refine, retry, update and full rebuild keep the cumulative source split in
   assert.deepEqual(first.terminal.mentions.map(m => m.tier), ['T1', 'T2', 'T3']);
   const saved = db.getSavedPlayerProfile(pid);
   const original = saved.profile.terminal;
+  // Legacy profiles recorded the speaker but left a news result in T1.
+  original.mentions[1].tier = 'T1';
   original.mentions[1].jevScored = true;
   original.mentions[1].net = 37;
   original.peerStories['Original Peer'] = { inCommon: 'Detailed earlier comparison' };
   original.ref.facts.Tactics = { text: 'Earlier reading', url: 'https://example.org/old', title: 'Old source' };
   db.savePlayerProfile(saved);
+
+  const legacy = await terminalProfile(pid, offline);
+  assert.equal(legacy.terminal.mentions[1].tier, 'T2');
+  assert.equal(legacy.terminal.mentions[1].net, 37);
+  assert.equal(legacy.terminal.mentions.length, 3);
 
   // A rolling feed drops two pages and reprints the interview without metadata.
   db.setSnapshot('news', day, { items: [{ ...items[1], section: '', summary: '' }] });
@@ -699,3 +706,22 @@ for (const mode of ['refresh', 'rebuild']) {
     assert.deepEqual(reopened.terminal.ref.facts.Tactics, authored);
   });
 }
+
+test('peer testimony requires attribution and preserves broadcast and discussion formats', async () => {
+  const stories = [
+    ['The coach and Pete Maravich in Atlanta'],
+    ['Jazz teammates share memories of Pete Maravich'],
+    ['Cedric Maxwell recalls playing against Pete Maravich'],
+    ['Pete Maravich and Cedric Maxwell in Boston'],
+    ['Cedric Maxwell on Pete Maravich', 'Podcast'],
+    ['Fans debate Pete Maravich', 'Discussion'],
+    ['LSU wins at the Pete Maravich Assembly Center'],
+    ['Cedric Maxwell on Pete Maravich'],
+  ];
+  const items = stories.map(([title, section], i) => ({
+    title: i === 4 ? 'Podcast with ' + title : title, section, published:'2020-01-02', url:'https://example.com/' + i,
+  }));
+  const { mentions } = await buildWire({ name:'Pete Maravich' }, ['Cedric Maxwell'], [{ items }], '2026-01-01', 1980, false);
+  assert.deepEqual(mentions.map(m => m.tier), ['T1','T2','T2','T1','T3','T4','T2']);
+  assert.equal(mentions.filter(m => m.voice === 'Peer').length, 3);
+});

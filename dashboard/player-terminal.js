@@ -185,7 +185,8 @@ function evidenceIndex(p) {
     if (!items && isFailed) return '';
     return heading(sectionName) + items;
   }
-  return { sources, cite, data, wiki, primary, slots };
+  const transcripts = new Map((discovery || []).filter(s => s.transcriptOf).map(s => [s.url, s]));
+  return { sources, cite, data, wiki, primary, slots, transcripts };
 }
 
 function biography(p,regular,index) {
@@ -256,6 +257,12 @@ function signatures(p,regular,index) {
     ${index.slots('Craft', 'impact_craft')}`;
 }
 
+function shareLabel(value, digits = 1) {
+  if (!(value > 0)) return '—';
+  const minimum = 10 ** -digits;
+  return value < minimum ? '&lt;' + num(minimum, digits) + '%' : num(value, digits) + '%';
+}
+
 function cockpit(c, p, lens, refining) {
   const peer=tone(c.items.filter(m=>m.voice==='Peer')), press=tone(c.items.filter(m=>m.voice==='Press'));
   const self=tone(c.items.filter(m=>m.voice==='Self'));
@@ -269,16 +276,22 @@ function cockpit(c, p, lens, refining) {
   return `<div class="pt-line pt-refine"><span role="status">${esc(summary)}</span>
       <button type="button" data-action="refine-tone" title="Search all years for more coverage and keep every saved story" ${refining ? 'disabled' : ''}>${refining ? 'Refining…' : 'Refine'}</button></div>
     <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
-    <p>${c.classified} of ${c.n} classified (${toneWord(c.net)}) · ${num(c.share,2)}% of indexed player mentions</p>
+    <p>${c.n ? `${c.classified} of ${c.n} classified${c.classified ? ' (' + toneWord(c.net) + ')' : ''}` : 'No dated stories in this window'}${c.share > 0 ? ' · ' + shareLabel(c.share,2) + ' of indexed player mentions' : ''}</p>
     <div class="pt-bar">${c.mix.map((v,i)=>fill(v,chartColors[i])).join('')}</div>
-    <div class="pt-grid">${axes.map((a,i)=>`<div style="color:${chartColors[i]}">${a} ${num(c.mix[i])}%</div>`).join('')}</div>
+    <div class="pt-grid">${axes.map((a,i)=>`<div style="color:${chartColors[i]}">${a} ${shareLabel(c.mix[i])}</div>`).join('')}</div>
     ${heading('Source split · share / net')}
     ${tiers.map((t,i)=>{
-      const items=c.items.filter(m=>m.tier===t);
-      return `<div class="pt-line"><span>${t} · ${['Press & wire','Peer & coach','Broadcast & longform','Public discussion'][i]} <small>· ${saved.filter(m=>m.tier===t).length} saved</small></span><b>${num(ratio(items.length,c.n,100))}% / ${signed(tone(items).net)}</b></div>`;
+      const items = c.items.filter(m => m.tier === t);
+      const count = saved.filter(m => m.tier === t).length;
+      const label = t + ' · ' + ['Press & wire','Peer & coach','Broadcast & longform','Public discussion'][i];
+      const name = count ? `<button type="button" class="pt-slot" data-filter-tier="${t}"
+        title="Show ${items.length ? 'matching' : 'all saved'} stories">${label}</button> <small>· ${count} saved</small>` : label;
+      const score = items.length ? `<b>${shareLabel(ratio(items.length, c.n, 100))} / ${signed(tone(items).net)}</b>`
+        : `<small>${count ? 'Outside ' + esc(lens) : refining ? 'Searching…' : 'No dated matches yet'}</small>`;
+      return `<div class="pt-line"><span>${name}</span>${score}</div>`;
     }).join('')}
     <p>Self ${signed(self.net)} · Press/public ${signed(press.net)} · Peer ${signed(peer.net)}</p>
-    <small>${peer.net!=null && press.net!=null?'Peer coverage differs by '+signed(peer.net-press.net)+' points.':'Voice split reflects currently indexed coverage.'} ${jevCount ? `Tone classified across ${jevCount} stories by Jev.` : 'Neutral wire notices stay unclassified.'}</small>`;
+    <small>${peer.net!=null && press.net!=null?'Peer coverage differs by '+signed(peer.net-press.net)+' points.':'Voice split reflects currently indexed coverage.'} ${jevCount ? `Jev classified ${jevCount} ${jevCount === 1 ? 'story' : 'stories'}.` : 'Neutral wire notices stay unclassified.'}</small>`;
 }
 
 const sorts=['Impact','Recent','Polarizing','Amplification'];
@@ -295,8 +308,12 @@ function wire(c,s,index) {
     ${entityPill}
     <div class="pt-feed">${items.map(m=>{
       const cluster=c.clusters.find(g=>g.trigger===m.trigger);
+      const transcript = index.transcripts.get(m.transcriptUrl);
+      const summary = (m.summary || '').replace(/(?:&nbsp;)+/gi, ' ').trim();
+      const duplicate = !transcript && (summary === m.title || summary.startsWith(m.title) && summary.endsWith(' ' + m.source));
       return `<article data-target="${m.id}"><small>${esc(join([m.id,m.date,m.period,m.tier,m.source,m.trigger]))} · Impact ${m.impact}</small>
-        <b>${link(m.url,m.title)} ${index.cite(m)}</b><p>${esc(m.summary)}</p>
+        <b>${link(m.url,m.title)} ${index.cite(m)}</b>
+        ${summary && !duplicate ? `<p>${transcript ? link(transcript.url, transcript.title.split(' · ').slice(0,2).join(' · ')) + ' ' : ''}${esc(summary)}</p>` : ''}
         <div>${signed(m.net)} · ${m.axis} · ${m.pickups} pickups ${cluster ? jump(c.clusters.indexOf(cluster)<5?cluster.id:'TREND',cluster.id) : ''} ${m.entities.map(e=>jump(c.entities.slice(0,8).some(x=>x.name===e)?'peer-'+e:'NET',e)).join(' ')}</div></article>`;
     }).join('') || '<p>No matched stories in this window. Try widening the time lens to 5Y or Full lifecycle.</p>'}</div>`;
 }
@@ -685,10 +702,12 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
         else location.hash = `#vault/player/${encodeURIComponent(button.dataset.openPeer)}`;
         return;
       }
-      if (button.dataset.filterEntity) {
-        s.entity = button.dataset.filterEntity;
-        Object.assign(s, { period: 'All', tier: 'All', trigger: 'All', axis: 'All' });
-        draw('entity');
+      if (button.dataset.filterEntity || button.dataset.filterTier) {
+        const tier = button.dataset.filterTier;
+        const widen = tier && !current.items.some(m => m.tier === tier);
+        if (widen) s.lens = s.span = 'Full lifecycle';
+        Object.assign(s, { entity: button.dataset.filterEntity || '', period: 'All', tier: tier || 'All', trigger: 'All', axis: 'All' });
+        draw(widen ? 'lens' : 'entity');
         const wireSec = el('[data-part="WIRE"]');
         if (wireSec) {
           wireSec.style.scrollMarginTop = (el('.pt-sticky').offsetHeight + 6) + 'px';
