@@ -34,6 +34,18 @@ function showVaultLoading(target, reason, estimate) {
   return () => clearInterval(timer);
 }
 
+function previewHtml({saved,summary,seasons,partial}) {
+  const n=value=>Number.isFinite(value)?value.toFixed(1):'—';
+  return `<div class="pt pt-reading"><section>
+    <h3>${saved?'Last saved records':'Career records'} <small>Regular season</small></h3>
+    <div class="pt-body"><p>${esc(summary)}</p>
+    ${seasons.length?`<div tabindex="0" class="pt-preview-table" role="region" aria-label="Season records">
+      <table><caption>Season averages per game${partial?' · Partial season records':''}</caption>
+      <thead><tr><th>Season</th><th>Team</th><th>Games</th><th>Points</th><th>Rebounds</th><th>Assists</th></tr></thead>
+      <tbody>${seasons.map(r=>`<tr><th scope="row">${esc(r.season)}</th><td>${esc(r.team)}</td><td>${esc(r.games)}</td><td>${n(r.points)}</td><td>${n(r.rebounds)}</td><td>${n(r.assists)}</td></tr>`).join('')}</tbody></table>
+    </div>`:''}</div></section></div>`;
+}
+
 /** Plain-English Windows XP progress screen with live segmented progress bar and step log. */
 function showProfileProgress(target, playerName, { refresh = false, rebuild = false } = {}) {
   const started = Date.now();
@@ -43,20 +55,20 @@ function showProfileProgress(target, playerName, { refresh = false, rebuild = fa
       ? `Updating profile for ${playerName}`
       : `Preparing profile for ${playerName}`;
   const steps = [];
-  target.innerHTML = `<div class="pt-progress-card" role="status" aria-live="polite">
+  target.innerHTML = `<div class="pt-progress-card">
     <div class="pt-progress-head">
       <b>${esc(headingText)}</b>
-      <span class="pt-progress-meta"><span class="pt-progress-pct">5%</span> · <span class="pt-progress-elapsed">0.0s</span></span>
+      <span class="pt-progress-meta"><span class="pt-progress-pct">Stage progress</span> · <span class="pt-progress-elapsed">0.0s</span></span>
     </div>
     <div class="pt-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5" aria-label="${esc(headingText)}">
       <div class="pt-xp-bar-fill" style="width:5%"></div>
     </div>
-    <div class="pt-progress-now">Checking if a saved profile is already on your computer…</div>
-    <div class="pt-progress-detail quiet">Saved profiles open right away. New profiles gather career stats, biographies, news, interviews, and storylines automatically.</div>
+    <div class="pt-progress-now" role="status">Checking if a saved profile is already on your computer…</div>
+    <div class="pt-progress-detail quiet" aria-live="polite">Saved profiles open right away. New profiles gather career stats, biographies, news, interviews, and storylines automatically.</div>
     <ol class="pt-progress-steps"></ol>
-  </div>`;
+  </div><div data-preview></div>`;
 
-  const pctEl = $('.pt-progress-pct', target);
+  const previewEl = $('[data-preview]', target);
   const elapsedEl = $('.pt-progress-elapsed', target);
   const barEl = $('.pt-xp-bar', target);
   const fillEl = $('.pt-xp-bar-fill', target);
@@ -69,10 +81,20 @@ function showProfileProgress(target, playerName, { refresh = false, rebuild = fa
     elapsedEl.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
   }, 200);
 
-  const update = ({ pct = 10, label = '', detail = '', stage = '' } = {}) => {
+  const update = ({ pct = 10, label = '', detail = '', stage = '', preview } = {}) => {
     if (!fillEl?.isConnected) return;
     const clamped = Math.max(3, Math.min(100, Math.round(pct)));
-    pctEl.textContent = `${clamped}%`;
+    if (preview) {
+      const old=previewEl.querySelector('.pt-preview-table');
+      const focused=old && old===document.activeElement, scroll=old?.scrollTop;
+      previewEl.innerHTML=previewHtml(preview);
+      const table=previewEl.querySelector('.pt-preview-table');
+      if (table && old) {
+        table.scrollTop=scroll;
+        if (focused) table.focus({preventScroll:true});
+      }
+    }
+    barEl.setAttribute('aria-valuetext',label || 'Preparing records');
     barEl.setAttribute('aria-valuenow', String(clamped));
     fillEl.style.width = `${clamped}%`;
     if (label) {
@@ -85,7 +107,7 @@ function showProfileProgress(target, playerName, { refresh = false, rebuild = fa
         for (const s of steps) s.done = true;
         steps.push({ stage, label, detail, done: clamped >= 100 });
       }
-      listEl.innerHTML = steps.map(s => `<li class="${s.done ? 'is-done' : 'is-active'}"><span>${s.done ? '✓' : '▸'}</span> <b>${esc(s.label)}</b></li>`).join('');
+      listEl.innerHTML = steps.slice(-4).map(s => `<li class="${s.done ? 'is-done' : 'is-active'}"><span>${s.done ? '✓' : '▸'}</span> <b>${esc(s.label)}</b></li>`).join('');
     }
     if (detail) detailEl.textContent = detail;
   };
@@ -448,7 +470,8 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           if (mySeq !== seq || !out.isConnected) return;
           load.disabled = false;
           if (!res) {
-            out.innerHTML = `<div class="pt-retry-box" role="alert"><div><b>Could not finish loading ${esc(playerName)}</b><p>${esc(errMsg || 'Please try again.')}</p></div><button type="button" class="main" id="vp-retry-load">Try again</button></div>`;
+            const failed=$('.pt-progress-card',out) || out;
+            failed.innerHTML = `<div class="pt-retry-box" role="alert"><div><b>Could not finish loading ${esc(playerName)}</b><p>${esc(errMsg || 'Please try again.')}</p></div><button type="button" class="main" id="vp-retry-load">Try again</button></div>`;
             const retryBtn = $('#vp-retry-load', out);
             if (retryBtn) retryBtn.onclick = () => runLookup(playerName, id, { refresh, rebuild, lens });
             return;

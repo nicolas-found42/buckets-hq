@@ -378,6 +378,9 @@ test('chained Jev + DeepSeek V4.1 Flash pipeline populates every slot, handles s
   });
   assert.ok(progressEvents.length >= 4);
   assert.equal(progressEvents.at(-1).pct, 100);
+  assert.match(progressEvents.at(-1).detail,/1 section needs a retry/);
+  assert.ok(progressEvents.some(event=>event.detail?.includes('5 of 5 processed') && event.detail.includes('4 ready')));
+  assert.ok(!progressEvents.some(event=>event.preview?.ref));
   assert.equal(first.terminal.sectionsStatus.impact_craft.status, 'ok');
   assert.equal(first.terminal.sectionsStatus.persona.status, 'ok');
   assert.equal(first.terminal.sectionsStatus.voice_history.status, 'timeout');

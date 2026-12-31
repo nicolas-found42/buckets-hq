@@ -289,3 +289,28 @@
 .pt .pt-pitch [role=status] { display:block; margin-top:6px; color:#205d27 }
 .pt .pt-story-group > summary { font-weight:bold }
 .pt .pt-story-group .pt-pitch { margin-left:12px }
+
+/* Player overview and inline source inspection. */
+.pt .pt-id { align-items:start; grid-template-columns:46fr 54fr; gap:12px }
+.pt .pt-id .pt-summary { color:var(--ink); margin:6px 0; font-size:13px; line-height:1.5 }
+.pt .pt-findings > b { color:#003399; font:700 14px var(--font-title); margin-right:6px }
+.pt .pt-discovery { border-bottom:1px solid #c8d6eb; margin:4px 0 }
+.pt .pt-discovery summary { margin:0; padding:4px 0; line-height:1.45 }
+.pt .pt-discovery[open] { background:white; padding:0 6px; border-left:3px solid #e7a336 }
+.pt .pt-discovery[open] .pt-account { border:0; padding-left:10px; color:var(--ink) }
+.pt .pt-changes { background:#fffce4; border:1px solid #d8c486; padding:0 7px; margin:6px 0 }
+.pt .pt-changes > summary { color:#64440c; font-weight:bold }
+.pt .pt-changes[open] { max-height:250px; overflow:auto }
+.pt .pt-advanced > summary { padding:3px 9px; margin:0; font-size:11px }
+.pt :is(summary,button,a):focus-visible, .pt-preview-table:focus-visible { outline:2px solid #174d99; outline-offset:-2px }
+.pt-reading .pt-preview-table { overflow:auto; max-height:285px }
+.pt-reading table { width:100%; font-size:12px; border-collapse:collapse }
+.pt-reading caption { text-align:left; padding:4px 0; color:#354f74 }
+.pt-reading :is(td,th) { text-align:right; padding:4px 7px; white-space:nowrap; border:1px solid #d6e1f3 }
+.pt-reading tr>:first-child { text-align:left }
+.pt-reading thead th { position:sticky; top:0; background:linear-gradient(white,#e2e0d2) }
+.pt-reading tr:nth-child(even) { background:#f1f6ff }
+@container (max-width:640px) {
+  .pt .pt-id { grid-template-columns:1fr; padding:8px 10px; gap:8px }
+  .pt .pt-id>div+div { border-left:none; border-top:1px solid #b3c6ec; padding:7px 0 0 }
+}
