@@ -440,3 +440,124 @@ test('chained Jev + DeepSeek V4.1 Flash pipeline populates every slot, handles s
   const summary = summarizeProfile(afterGame);
   assert.ok(summary.savedDossier?.tagline);
 });
+
+test('concurrent section retries merge atomically and preserved facts are never overwritten against shifted manifests', async t => {
+  const pid = 1630531;
+  const playerName = 'Concurrent Test Player';
+  const preservedText = 'Original preserved signature move from prior build.';
+  const preservedUrl = 'https://example.org/original-source';
+
+  db.savePlayerProfile({
+    profileKey: `person:${pid}`,
+    personId: pid,
+    playerName,
+    state: 'ACTIVE',
+    schemaVersion: 2,
+    statsFingerprint: 'fp-a',
+    newsFingerprint: 'fp-b',
+    sectionsStatus: {
+      impact_craft: { status: 'ok' },
+      persona: { status: 'timeout', error: 'Timed out' },
+      voice_history: { status: 'timeout', error: 'Timed out' },
+      narrative_comentions: { status: 'ok' },
+      peers_enrichment: { status: 'ok' },
+    },
+    profile: {
+      found: true,
+      name: playerName,
+      personId: pid,
+      bio: { name: playerName, brefUrl: 'https://www.basketball-reference.com/players/t/testpl01.html', accolades: [] },
+      career: { Regular: { games: 100, ppg: 14.0, rpg: 4.0, apg: 2.0 } },
+      regularHighs: [],
+      playoffHighs: [],
+      teams: [],
+      honors: [],
+      news: { local: [], web: [] },
+      history: { milestones: [] },
+      trends: { videos: [], searches: [], social: [] },
+      league: { injuries: [], moves: [], recentGames: [] },
+      sourcesConsulted: [],
+      terminal: {
+        stats: { lines: [], records: { Regular: { highs: {}, thresholds: [0, 0, 0], games: 0 }, Playoffs: { highs: {}, thresholds: [0, 0, 0], games: 0 } }, series: [], votes: [], honors: [], comps: [] },
+        start: 2024, end: 2027, today: '2026-12-30', state: 'ACTIVE',
+        ref: {
+          facts: {
+            'Signature move': {
+              text: preservedText,
+              detail: 'Original detail',
+              title: 'Original Source',
+              url: preservedUrl,
+              date: '2025',
+              category: 'Press & oral history',
+              sourceId: 'S1',
+              autoPopulated: true,
+              jevCheck: { verdict: 'supports', supports: 0.95, contradicts: 0 },
+            },
+          },
+        },
+        discovery: [], status: [], mentions: [], census: {}, warehouse: true,
+        comentionStories: {}, clusterStories: {}, peerStories: {},
+        sectionsStatus: {
+          impact_craft: { status: 'ok' },
+          persona: { status: 'timeout', error: 'Timed out' },
+          voice_history: { status: 'timeout', error: 'Timed out' },
+          narrative_comentions: { status: 'ok' },
+          peers_enrichment: { status: 'ok' },
+        },
+      },
+    },
+  });
+
+  // Mock Jev flags EVERYTHING as contradicts to prove preserved facts are NOT re-verified/clobbered
+  const adversarialJev = async (_state, qs) => {
+    const answers = {};
+    for (const [k, q] of Object.entries(qs)) {
+      if (q.type === 'noul') answers[k] = { type: 'noul', noul: 0.8 };
+      else if (q.type === 'score') answers[k] = { type: 'score', score: 2, confidence: 0.8 };
+      else if (q.type === 'choice') {
+        const opts = Object.keys(q.criteria);
+        const pick = opts.includes('supports') ? 'supports' : opts[0];
+        answers[k] = { type: 'choice', choice: pick, probabilities: Object.fromEntries(opts.map(o => [o, o === pick ? 0.9 : 0.1 / Math.max(1, opts.length - 1)])), confidence: 0.9 };
+      }
+    }
+    return { answers, cost: 0, tokens: 50, model: 'jev-1.16', revision: 'typesafe/jev-1.16-20261216' };
+  };
+
+  setProfileLlmRunner(async req => {
+    // Stagger completion times so the slower retry finishes second against the saved record
+    await new Promise(r => setTimeout(r, req.tag === 'persona' ? 40 : 10));
+    if (req.tag === 'persona') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0, tokens: { prompt: 50, completion: 50, reasoning: 10 },
+        data: { slots: Object.fromEntries([...sections.Tension, ...sections.Behavior, ...sections.Rituals, ...sections.Friction, ...sections['Beyond basketball']].map(s => [s, { text: `Retried persona ${s}`, detail: 'OK', sourceId: 'S1' }])) },
+      };
+    }
+    if (req.tag === 'voice_history') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0, tokens: { prompt: 50, completion: 50, reasoning: 10 },
+        data: { slots: Object.fromEntries([...sections.Voice, ...sections['In their words'], ...sections.Witnesses, ...sections['Myth audit']].map(s => [s, s.startsWith('Claim') ? { text: `Retried ${s}`, verdict: 'VERIFIED', evidence: 'Ledger', sourceId: 'S1' } : { text: `Retried voice ${s}`, detail: 'OK', verbatim: false, sourceId: 'S1' }])) },
+      };
+    }
+    throw new Error('Unexpected tag ' + req.tag);
+  });
+
+  t.after(() => {
+    setProfileLlmRunner(null);
+    db.deleteSavedPlayerProfile(`person:${pid}`);
+  });
+
+  const [r1, r2] = await Promise.all([
+    retryProfileSection({ personId: pid, section: 'persona' }, { allowExternal: false, jevAsk: adversarialJev }),
+    retryProfileSection({ personId: pid, section: 'voice_history' }, { allowExternal: false, jevAsk: adversarialJev }),
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+
+  const finalSaved = db.getSavedPlayerProfile(pid);
+  assert.equal(finalSaved.sectionsStatus.persona.status, 'ok');
+  assert.equal(finalSaved.sectionsStatus.voice_history.status, 'ok');
+  assert.equal(finalSaved.profile.terminal.ref.facts['Public contrast'].text, 'Retried persona Public contrast');
+  assert.equal(finalSaved.profile.terminal.ref.facts['Delivery'].text, 'Retried voice Delivery');
+  assert.equal(finalSaved.profile.terminal.ref.facts['Signature move'].text, preservedText);
+  assert.equal(finalSaved.profile.terminal.ref.facts['Signature move'].url, preservedUrl);
+});

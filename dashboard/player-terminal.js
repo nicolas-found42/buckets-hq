@@ -166,8 +166,12 @@ function evidenceIndex(p) {
         return `<div class="pt-entry"><b class="pt-slot-label">${esc(slot)}</b><div>Populated from career archive (${esc(p.name)}).</div></div>`;
       }
       const isQuote = /^(Witness|Self|Lexicon)/.test(slot) && note.verbatim !== false;
-      const verifiedTag = note.jevCheck && note.jevCheck.verdict !== 'contradicts'
-        ? `<span class="pt-verified" title="Cross-checked against source by Jev">✓</span>` : '';
+      const verdict = note.jevCheck?.verdict;
+      const verifiedTag = verdict === 'supports' || verdict === 'partial'
+        ? `<span class="pt-verified" title="Cross-checked against source by Jev">✓</span>`
+        : verdict === 'unsupported'
+          ? `<span class="pt-unverified" title="Source passage did not fully settle this synthesis">~</span>`
+          : '';
       const isClaim = slot.startsWith('Claim');
       const verdictPill = isClaim && note.detail
         ? `<span class="pt-verdict" data-verdict="${esc(note.detail)}">${esc(note.detail)}</span>` : '';
