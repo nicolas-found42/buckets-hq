@@ -1110,6 +1110,7 @@ def _act_on_this_day(con, _real: str, params: dict) -> dict:
 def _act_records(con, _real: str, params: dict) -> dict:
     kind = str(params.get("kind") or "top_scoring")
     limit = max(1, min(int(params.get("limit") or 12), 25))
+    offset = max(0, min(int(params.get("offset") or 0), 200))
     if kind == "top_scoring":
         rows = con.execute(
             """
@@ -1133,9 +1134,9 @@ def _act_records(con, _real: str, params: dict) -> dict:
             ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
             WHERE g.season_type IN ('Regular', 'Playoffs') AND pgs.points >= 60
             ORDER BY pgs.points DESC, g.game_date DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            [limit],
+            [limit, offset],
         ).fetchall()
         out_rows = []
         for r in rows:
@@ -1179,9 +1180,9 @@ def _act_records(con, _real: str, params: dict) -> dict:
               AND g.season_type IN ('Regular', 'Playoffs')
               AND (CASE WHEN r.winner_team_id = g.home_team_id THEN bl.decimal_home ELSE bl.decimal_away END) BETWEEN 5.0 AND 30.0
             ORDER BY win_odds DESC, g.game_date DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            [limit],
+            [limit, offset],
         ).fetchall()
         return {
             "kind": kind,
@@ -1211,9 +1212,9 @@ def _act_records(con, _real: str, params: dict) -> dict:
             FROM top2 w
             JOIN top2 r ON w.season_end_year = r.season_end_year AND w.rk = 1 AND r.rk = 2
             ORDER BY gap ASC, w.season_end_year DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            [limit],
+            [limit, offset],
         ).fetchall()
         return {
             "kind": kind,
@@ -1237,9 +1238,9 @@ def _act_records(con, _real: str, params: dict) -> dict:
             LEFT JOIN core.dim_team t ON t.team_id = s.team_id
             WHERE s.salary_usd IS NOT NULL
             ORDER BY s.salary_usd DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            [limit],
+            [limit, offset],
         ).fetchall()
         return {
             "kind": kind,
@@ -2022,6 +2023,1074 @@ def _act_records_bundle(con, real: str, params: dict) -> dict:
     }
 
 
+ALCHEMIST_CATEGORIES = (
+    "on_this_day",
+    "top_scoring",
+    "upsets",
+    "mvp_races",
+    "salaries",
+    *ARCHETYPE_KINDS,
+)
+
+
+def _act_alchemist_mine(con, real: str, params: dict) -> dict:
+    """Parameterized single-connection Warehouse slicer for Story Alchemist.
+
+    Supports filtering by player, franchise team_id, year range, Regular/Playoffs stage,
+    MM-DD calendar day, category subset, and rotating SQL offsets.
+    """
+    t0 = time.perf_counter()
+    mmdd = str(params.get("day") or "").strip()
+    if mmdd and not re.fullmatch(r"\d{2}-\d{2}", mmdd):
+        mmdd = ""
+    raw_cats = params.get("categories") or []
+    cats = [str(c).strip() for c in raw_cats if str(c).strip() in ALCHEMIST_CATEGORIES]
+    if not cats:
+        cats = ["on_this_day", "top_scoring", "upsets", "mvp_races", "salaries", "draft_steals", "playoff_risers", "triple_double_monsters", "five_by_five"]
+    cats = list(dict.fromkeys(cats))[:14]
+
+    per_cat = max(1, min(int(params.get("perCategory") or 5), 12))
+    offset = max(0, min(int(params.get("offset") or 0), 200))
+
+    person_id = int(params["personId"]) if params.get("personId") is not None else None
+    resolved_player = None
+    player_q = str(params.get("player") or "").strip()
+    if person_id is None and player_q:
+        res = _act_resolve_players(con, real, {"names": [player_q], "limit": 1})
+        hits = res["matches"].get(player_q, [])
+        if hits:
+            person_id = hits[0]["personId"]
+            resolved_player = hits[0]["name"]
+        else:
+            return {
+                "supported": True,
+                "playerNotFound": player_q,
+                "resolvedPlayer": None,
+                "categories": {},
+                "queryMs": int((time.perf_counter() - t0) * 1000),
+            }
+    elif person_id is not None:
+        prow = con.execute("SELECT display_name FROM core.dim_person WHERE person_id = ?", [person_id]).fetchone()
+        resolved_player = prow[0] if prow else None
+
+    team_id = int(params["teamId"]) if params.get("teamId") is not None else None
+    from_year = int(params["fromYear"]) if params.get("fromYear") is not None else None
+    to_year = int(params["toYear"]) if params.get("toYear") is not None else None
+    if from_year is not None:
+        from_year = max(1946, min(from_year, 2030))
+    if to_year is not None:
+        to_year = max(1946, min(to_year, 2030))
+    if from_year is not None and to_year is not None and from_year > to_year:
+        from_year, to_year = to_year, from_year
+
+    season_type = str(params.get("seasonType") or "all").strip()
+    if season_type not in ("Regular", "Playoffs"):
+        season_type = "all"
+
+    has_filter = any(x is not None for x in (person_id, team_id, from_year, to_year)) or season_type != "all"
+
+    # Unfiltered fast path: reuse existing queries inside the same DuckDB connection with SQL offset rotation.
+    if not has_filter:
+        out: dict[str, list[dict]] = {}
+        for idx, cat in enumerate(cats):
+            cat_offset = offset if len(cats) == 1 else (offset * 2 + idx) % 40 if offset > 0 else 0
+            if cat == "on_this_day":
+                out[cat] = _act_on_this_day(con, real, {"day": mmdd})["events"] if mmdd else []
+            elif cat in ("top_scoring", "upsets", "mvp_races", "salaries"):
+                out[cat] = _act_records(con, real, {"kind": cat, "limit": per_cat, "offset": cat_offset})["rows"]
+            elif cat in ARCHETYPE_KINDS:
+                out[cat] = _act_story_archetypes(con, real, {"archetype": cat, "limit": per_cat, "offset": cat_offset})["rows"]
+        return {
+            "supported": True,
+            "filtered": False,
+            "resolvedPlayer": resolved_player,
+            "categories": out,
+            "queryMs": int((time.perf_counter() - t0) * 1000),
+        }
+
+    # Filtered deep Warehouse path: strictly parameterized queries with relaxed thresholds for narrow slices.
+    narrow_era = from_year is not None and to_year is not None and (to_year - from_year) <= 15
+    is_narrow = person_id is not None or team_id is not None or narrow_era or season_type == "Playoffs"
+    st_list = [season_type] if season_type in ("Regular", "Playoffs") else ["Regular", "Playoffs"]
+    st_sql = "g.season_type = ?" if len(st_list) == 1 else "g.season_type IN (?, ?)"
+
+    def game_year_clause(col: str = "EXTRACT(YEAR FROM g.game_date)::INT") -> tuple[str, list[Any]]:
+        parts: list[str] = []
+        args: list[Any] = []
+        if from_year is not None:
+            parts.append(f"{col} >= ?")
+            args.append(from_year)
+        if to_year is not None:
+            parts.append(f"{col} <= ?")
+            args.append(to_year)
+        return (" AND ".join(parts) if parts else "1=1"), args
+
+    def run_cat(cat: str, cat_off: int) -> list[dict]:
+        yr_sql, yr_args = game_year_clause()
+
+        if cat == "on_this_day":
+            if not mmdd:
+                return []
+            min_pts = 20 if person_id is not None else 30 if (team_id is not None or narrow_era or season_type == "Playoffs") else 45
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("(pgs.team_id = ? OR pgs.opponent_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT g.game_id, strftime(g.game_date, '%Y-%m-%d') AS d, EXTRACT(YEAR FROM g.game_date)::INT AS yr,
+                       g.season_type, p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name) AS team,
+                       COALESCE(tl_o.season_team_name, op.display_name) AS opp,
+                       pgs.points, pgs.reb, pgs.assists, pgs.fgm, pgs.fga, pgs.fg3m, pgs.fg3a,
+                       r.away_score, r.home_score,
+                       COALESCE(tl_a.season_abbreviation, ta.abbreviation) AS away_abbr,
+                       COALESCE(tl_h.season_abbreviation, th.abbreviation) AS home_abbr,
+                       tsi.source_key AS home_bref
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_game g ON g.game_id = pgs.game_id
+                JOIN core.dim_person p ON p.person_id = pgs.person_id
+                LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.dim_team th ON th.team_id = g.home_team_id
+                LEFT JOIN core.dim_team ta ON ta.team_id = g.away_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_h ON tl_h.game_id = g.game_id AND tl_h.side = 'home'
+                LEFT JOIN core.game_team_labels tl_a ON tl_a.game_id = g.game_id AND tl_a.side = 'away'
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE strftime(g.game_date, '%m-%d') = ?
+                  AND {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                  AND pgs.points >= ?
+                ORDER BY pgs.points DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [mmdd, *st_list, *yr_args, *p_args, *t_args, min_pts, per_cat, cat_off],
+            ).fetchall()
+            events = []
+            for r in rows:
+                tag = "Playoffs · " if r[3] == "Playoffs" else ""
+                line = f"{r[7]} PTS, {r[8] or 0} REB, {r[9] or 0} AST"
+                if r[10] is not None and r[11] is not None:
+                    line += f" ({r[10]}-{r[11]} FG" + (f", {r[12]}-{r[13]} 3P" if r[12] is not None and r[13] else "") + ")"
+                score = f"{r[16]} {r[14]}, {r[17]} {r[15]}" if r[14] is not None and r[15] is not None else ""
+                bref_u = _bref_box_url(r[1], r[18]) or ""
+                events.append({
+                    "kind": "boxscore", "year": int(r[2]), "date": r[1], "gameId": r[0],
+                    "title": f"{r[4]} drops {r[7]} for {r[5]} vs {r[6]}",
+                    "detail": f"{tag}{r[1]}: {r[4]} ({r[5]}) posted {line} vs {r[6]}" + (f" (Final: {score})." if score else "."),
+                    "source": bref_u, "brefUrl": bref_u,
+                })
+            return events
+
+        if cat == "top_scoring":
+            min_pts = 20 if person_id is not None else 40 if (team_id is not None or season_type == "Playoffs") else 50
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pgs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type, p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       pgs.points, pgs.reb, pgs.assists, pgs.fgm, pgs.fga, r.away_score, r.home_score,
+                       pgs.is_home, tsi.source_key, g.game_id
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_game g ON g.game_id = pgs.game_id
+                JOIN core.dim_person p ON p.person_id = pgs.person_id
+                LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql} AND pgs.points >= ?
+                ORDER BY pgs.points DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, min_pts, per_cat, cat_off],
+            ).fetchall()
+            out_rows = []
+            for r in rows:
+                team_score = r[11] if r[12] else r[10]
+                opp_score = r[10] if r[12] else r[11]
+                score_str = f" ({team_score}-{opp_score})" if team_score is not None and opp_score is not None else ""
+                out_rows.append({
+                    "date": r[0], "seasonType": r[1], "player": r[2], "team": r[3], "opponent": r[4],
+                    "matchup": f"{r[3]} vs {r[4]}{score_str}",
+                    "teamScore": team_score, "oppScore": opp_score,
+                    "pts": r[5], "reb": r[6], "ast": r[7], "fgm": r[8], "fga": r[9],
+                    "awayScore": r[10], "homeScore": r[11], "isHome": bool(r[12]) if r[12] is not None else None,
+                    "brefUrl": _bref_box_url(r[0], r[13]) or "", "gameId": r[14],
+                })
+            return out_rows
+
+        if cat == "upsets":
+            min_odds = 2.6 if is_narrow else 5.0
+            p_sql, p_args = (
+                "EXISTS (SELECT 1 FROM core.fact_player_game_stats pgs WHERE pgs.game_id = g.game_id AND pgs.person_id = ? AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0))",
+                [person_id],
+            ) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("(g.home_team_id = ? OR g.away_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_year, g.season_type,
+                       COALESCE(tl_a.season_team_name, ta.display_name),
+                       COALESCE(tl_h.season_team_name, th.display_name),
+                       r.away_score, r.home_score,
+                       CASE WHEN r.winner_team_id = g.home_team_id THEN bl.decimal_home ELSE bl.decimal_away END AS win_odds,
+                       CASE WHEN r.winner_team_id = g.home_team_id THEN COALESCE(tl_h.season_team_name, th.display_name) ELSE COALESCE(tl_a.season_team_name, ta.display_name) END AS winner_name,
+                       CASE WHEN r.winner_team_id = g.home_team_id THEN COALESCE(tl_a.season_team_name, ta.display_name) ELSE COALESCE(tl_h.season_team_name, th.display_name) END AS loser_name,
+                       tsi.source_key, g.game_id
+                FROM betting.game_line bl
+                JOIN core.dim_game g ON g.game_id = bl.game_id
+                JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team th ON th.team_id = g.home_team_id
+                LEFT JOIN core.dim_team ta ON ta.team_id = g.away_team_id
+                LEFT JOIN core.game_team_labels tl_h ON tl_h.game_id = g.game_id AND tl_h.side = 'home'
+                LEFT JOIN core.game_team_labels tl_a ON tl_a.game_id = g.game_id AND tl_a.side = 'away'
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE bl.match_status = 'matched'
+                  AND {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                  AND (CASE WHEN r.winner_team_id = g.home_team_id THEN bl.decimal_home ELSE bl.decimal_away END) BETWEEN ? AND 30.0
+                ORDER BY win_odds DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, min_odds, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "season": r[1], "seasonType": r[2], "awayTeam": r[3], "homeTeam": r[4],
+                    "awayScore": r[5], "homeScore": r[6], "winner": r[8], "loser": r[9],
+                    "score": f"{max(r[5], r[6])}-{min(r[5], r[6])}" if r[5] is not None and r[6] is not None else "",
+                    "underdogDecimal": round(float(r[7]), 2), "winnerDecimalOdds": round(float(r[7]), 2),
+                    "brefUrl": _bref_box_url(r[0], r[10]) or "", "gameId": r[11],
+                }
+                for r in rows
+            ]
+
+        if cat == "mvp_races":
+            if season_type == "Playoffs":
+                return []
+            my_sql, my_args = game_year_clause("w.season_end_year")
+            p_sql, p_args = ("(w.person_id = ? OR r.person_id = ?)", [person_id, person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = (
+                """(EXISTS (SELECT 1 FROM core.bridge_player_team_season b WHERE b.person_id = w.person_id AND b.team_id = ? AND TRY_CAST(substr(b.season_year, 1, 4) AS INT) + 1 = w.season_end_year)
+                    OR EXISTS (SELECT 1 FROM core.bridge_player_team_season b WHERE b.person_id = r.person_id AND b.team_id = ? AND TRY_CAST(substr(b.season_year, 1, 4) AS INT) + 1 = r.season_end_year))""",
+                [team_id, team_id],
+            ) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                WITH top2 AS (
+                    SELECT season_end_year, person_id, player_name, bref_player_id, round(share, 3) AS share,
+                           ROW_NUMBER() OVER (PARTITION BY season_end_year ORDER BY share DESC NULLS LAST) AS rk
+                    FROM core.fact_award_vote
+                    WHERE award = 'nba mvp' AND share IS NOT NULL
+                )
+                SELECT w.season_end_year, w.player_name, w.share, r.player_name, r.share, round(w.share - r.share, 3) AS gap,
+                       w.bref_player_id, r.bref_player_id
+                FROM top2 w
+                JOIN top2 r ON w.season_end_year = r.season_end_year AND w.rk = 1 AND r.rk = 2
+                WHERE {my_sql} AND {p_sql} AND {t_sql}
+                ORDER BY gap ASC, w.season_end_year DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*my_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "year": int(r[0]), "season": str(int(r[0])), "winner": r[1], "winnerShare": r[2],
+                    "winnerPts": f"{r[2]} share", "runnerUp": r[3], "runnerUpShare": r[4],
+                    "runnerUpPts": f"{r[4]} share", "gap": r[5], "margin": f"{r[5]} share",
+                    "winnerUrl": _bref_player_url(r[6]) or "", "runnerUpUrl": _bref_player_url(r[7]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "salaries":
+            if season_type == "Playoffs":
+                return []
+            sy_sql, sy_args = game_year_clause("s.season_end_year")
+            p_sql, p_args = ("s.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("s.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT s.season_end_year, p.display_name, t.display_name, s.salary_usd,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1) AS bref_id
+                FROM core.fact_player_salary s
+                JOIN core.dim_person p ON p.person_id = s.person_id
+                LEFT JOIN core.dim_team t ON t.team_id = s.team_id
+                WHERE s.salary_usd IS NOT NULL AND {sy_sql} AND {p_sql} AND {t_sql}
+                ORDER BY s.salary_usd DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*sy_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {"year": int(r[0]), "season": str(int(r[0])), "player": r[1], "team": r[2] or "", "salary": int(r[3]), "salaryUsd": int(r[3]), "brefUrl": _bref_player_url(r[4]) or ""}
+                for r in rows
+            ]
+
+        if cat == "triple_double_monsters":
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pgs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            extra_td = "1=1" if is_narrow else "(pgs.points >= 45 OR (pgs.reb >= 18 AND pgs.assists >= 15))"
+            min_pts = 10 if is_narrow else 30
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type, p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       pgs.points, pgs.reb, pgs.assists, pgs.is_win, tsi.source_key
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                  AND pgs.points >= ? AND pgs.reb >= 10 AND pgs.assists >= 10 AND {extra_td}
+                ORDER BY (pgs.points + pgs.reb + pgs.assists) DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, min_pts, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "seasonType": r[1], "player": r[2], "team": r[3], "opponent": r[4],
+                    "pts": r[5], "reb": r[6], "ast": r[7], "isWin": bool(r[8]) if r[8] is not None else None,
+                    "brefUrl": _bref_box_url(r[0], r[9]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "five_by_five":
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pgs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type, p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       pgs.points, pgs.reb, pgs.assists, pgs.steals, pgs.blocks, tsi.source_key
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                  AND pgs.points >= 5 AND pgs.reb >= 5 AND pgs.assists >= 5 AND pgs.steals >= 5 AND pgs.blocks >= 5
+                ORDER BY (pgs.points + pgs.reb + pgs.assists + pgs.steals + pgs.blocks) DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "seasonType": r[1], "player": r[2], "team": r[3], "opponent": r[4],
+                    "pts": r[5], "reb": r[6], "ast": r[7], "stl": r[8], "blk": r[9],
+                    "brefUrl": _bref_box_url(r[0], r[10]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "wrong_number_shame":
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pgs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            cond = (
+                "(pgs.fga >= 10 AND pgs.fgm <= 2)"
+                if person_id is not None
+                else "((pgs.fgm <= 1 AND pgs.fga >= 12) OR (pgs.points = 0 AND pgs.num_minutes >= 35))"
+                if is_narrow
+                else "((pgs.fgm = 0 AND pgs.fga >= 12) OR (pgs.points = 0 AND pgs.num_minutes >= 38))"
+            )
+            order_sql = "(CAST(pgs.fgm AS DOUBLE) / NULLIF(pgs.fga, 0)) ASC NULLS LAST, pgs.fga DESC, g.game_date DESC" if person_id is not None else "pgs.fgm ASC, pgs.fga DESC, pgs.num_minutes DESC, g.game_date DESC"
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       pgs.points, pgs.fgm, pgs.fga, pgs.reb, pgs.assists, pgs.turnovers,
+                       round(pgs.num_minutes, 1), pgs.is_win, tsi.source_key
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql} AND {cond}
+                ORDER BY {order_sql}
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "player": r[1], "team": r[2], "opponent": r[3],
+                    "pts": r[4], "fgm": r[5], "fga": r[6], "reb": r[7] or 0, "ast": r[8] or 0,
+                    "tov": r[9] or 0, "min": r[10], "isWin": bool(r[11]) if r[11] is not None else None,
+                    "brefUrl": _bref_box_url(r[0], r[12]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "role_player_eruptions":
+            p_sql, p_args = ("pgs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pgs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            min_pts = 30 if is_narrow else 40
+            rows = con.execute(
+                f"""
+                WITH career AS (
+                    SELECT person_id, count(*) AS gp, round(avg(points), 1) AS ppg
+                    FROM core.fact_player_game_stats
+                    WHERE points IS NOT NULL
+                      AND (COALESCE(num_minutes, 0) > 0 OR COALESCE(points, 0) > 0 OR COALESCE(fga, 0) > 0)
+                    GROUP BY 1
+                    HAVING count(*) >= 82 AND avg(points) < 11.5
+                )
+                SELECT strftime(g.game_date, '%Y-%m-%d'), p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       pgs.points, pgs.reb, pgs.assists, pgs.fgm, pgs.fga, c.ppg, c.gp,
+                       r.away_score, r.home_score, pgs.is_win, tsi.source_key
+                FROM core.fact_player_game_stats pgs
+                JOIN career c USING (person_id)
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team tp ON tp.team_id = pgs.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = pgs.opponent_team_id
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = pgs.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = pgs.opponent_team_id
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql} AND pgs.points >= ?
+                ORDER BY pgs.points DESC, c.ppg ASC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *p_args, *t_args, min_pts, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "player": r[1], "team": r[2], "opponent": r[3],
+                    "pts": r[4], "reb": r[5] or 0, "ast": r[6] or 0, "fgm": r[7], "fga": r[8],
+                    "careerPpg": r[9], "careerGames": int(r[10]),
+                    "awayScore": r[11], "homeScore": r[12], "isWin": bool(r[13]) if r[13] is not None else None,
+                    "brefUrl": _bref_box_url(r[0], r[14]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "long_buzzer_beaters":
+            p_sql, p_args = ("s.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("s.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            min_dist = 24 if (person_id is not None or team_id is not None) else 32 if is_narrow else 38
+            max_sec = 3 if is_narrow else 2
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), p.display_name,
+                       COALESCE(tl_p.season_team_name, tp.display_name),
+                       COALESCE(tl_o.season_team_name, op.display_name),
+                       s.period, s.seconds_remaining, s.distance_feet, s.source_action,
+                       r.away_score, r.home_score, tsi.source_key
+                FROM core.fact_shot s
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team tp ON tp.team_id = s.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = CASE WHEN s.team_id = g.home_team_id THEN g.away_team_id ELSE g.home_team_id END
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = s.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = CASE WHEN s.team_id = g.home_team_id THEN g.away_team_id ELSE g.home_team_id END
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE s.made = true AND s.period >= 4 AND s.seconds_remaining <= ? AND s.distance_feet >= ?
+                  AND {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                ORDER BY s.distance_feet DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [max_sec, min_dist, *st_list, *yr_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "player": r[1], "team": r[2], "opponent": r[3],
+                    "period": int(r[4]), "secondsLeft": int(r[5]), "distanceFeet": int(r[6]),
+                    "action": r[7] or "shot", "awayScore": r[8], "homeScore": r[9],
+                    "brefUrl": _bref_box_url(r[0], r[10]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "blown_leads":
+            min_lead = 16 if is_narrow else 25
+            p_sql, p_args = (
+                "EXISTS (SELECT 1 FROM core.fact_player_game_stats pgs WHERE pgs.game_id = g.game_id AND pgs.person_id = ? AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0))",
+                [person_id],
+            ) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("(g.home_team_id = ? OR g.away_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type,
+                       COALESCE(tl_p.season_team_name, tp.display_name) AS loser,
+                       COALESCE(tl_o.season_team_name, op.display_name) AS winner,
+                       ts.biggest_lead, ts.pts,
+                       CASE WHEN ts.is_home THEN r.away_score ELSE r.home_score END AS opp_pts,
+                       ts.lead_changes, tsi.source_key
+                FROM core.fact_team_game_stats ts
+                JOIN core.dim_game g USING (game_id)
+                LEFT JOIN core.fact_game_result r ON r.game_id = g.game_id
+                LEFT JOIN core.dim_team tp ON tp.team_id = ts.team_id
+                LEFT JOIN core.dim_team op ON op.team_id = CASE WHEN ts.is_home THEN g.away_team_id ELSE g.home_team_id END
+                LEFT JOIN core.game_team_labels tl_p ON tl_p.game_id = g.game_id AND tl_p.team_id = ts.team_id
+                LEFT JOIN core.game_team_labels tl_o ON tl_o.game_id = g.game_id AND tl_o.team_id = CASE WHEN ts.is_home THEN g.away_team_id ELSE g.home_team_id END
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE ts.is_win = false AND ts.biggest_lead >= ?
+                  AND {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                ORDER BY ts.biggest_lead DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_lead, *st_list, *yr_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "seasonType": r[1], "loser": r[2], "winner": r[3],
+                    "biggestLead": int(r[4]), "loserPts": r[5], "winnerPts": r[6],
+                    "leadChanges": r[7], "brefUrl": _bref_box_url(r[0], r[8]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "ot_marathons":
+            min_p = 6 if is_narrow else 7
+            p_sql, p_args = (
+                "EXISTS (SELECT 1 FROM core.fact_player_game_stats pgs WHERE pgs.game_id = g.game_id AND pgs.person_id = ? AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0))",
+                [person_id],
+            ) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("(g.home_team_id = ? OR g.away_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                WITH periods AS (
+                    SELECT game_id, max(period_number) AS max_p
+                    FROM core.fact_game_period_score
+                    GROUP BY 1
+                    HAVING max(period_number) >= ?
+                )
+                SELECT strftime(g.game_date, '%Y-%m-%d'), g.season_type,
+                       COALESCE(tl_a.season_team_name, ta.display_name), r.away_score,
+                       COALESCE(tl_h.season_team_name, th.display_name), r.home_score,
+                       (pr.max_p - 4) AS ots, tsi.source_key
+                FROM periods pr
+                JOIN core.dim_game g USING (game_id)
+                JOIN core.fact_game_result r USING (game_id)
+                LEFT JOIN core.dim_team th ON th.team_id = g.home_team_id
+                LEFT JOIN core.dim_team ta ON ta.team_id = g.away_team_id
+                LEFT JOIN core.game_team_labels tl_h ON tl_h.game_id = g.game_id AND tl_h.side = 'home'
+                LEFT JOIN core.game_team_labels tl_a ON tl_a.game_id = g.game_id AND tl_a.side = 'away'
+                LEFT JOIN (
+                    SELECT team_id, season_end_year, source_key
+                    FROM core.team_source_id WHERE source_system = 'basketball_reference' AND league IN ('NBA', 'BAA')
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY team_id, season_end_year ORDER BY source_key) = 1
+                ) tsi ON tsi.team_id = g.home_team_id AND tsi.season_end_year = g.season_start + 1
+                WHERE {st_sql} AND {yr_sql} AND {p_sql} AND {t_sql}
+                ORDER BY pr.max_p DESC, (r.away_score + r.home_score) DESC, g.game_date DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_p, *st_list, *yr_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "date": r[0], "seasonType": r[1],
+                    "awayTeam": r[2], "awayScore": r[3],
+                    "homeTeam": r[4], "homeScore": r[5],
+                    "overtimes": int(r[6]), "brefUrl": _bref_box_url(r[0], r[7]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "kryptonite_matchups":
+            if season_type == "Playoffs":
+                return []
+            my_sql, my_args = game_year_clause("TRY_CAST(substr(CAST(m.season_id AS VARCHAR), 1, 4) AS INT) + 1")
+            p_sql, p_args = ("(m.off_player_id = ? OR m.def_player_id = ?)", [person_id, person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = (
+                "EXISTS (SELECT 1 FROM core.bridge_player_team_season b WHERE (b.person_id = m.off_player_id OR b.person_id = m.def_player_id) AND b.team_id = ? AND b.season_year = CAST(m.season_id AS VARCHAR))",
+                [team_id],
+            ) if team_id is not None else ("1=1", [])
+            min_poss = 25 if person_id is not None else 40 if is_narrow else 50
+            min_fga = 12 if person_id is not None else 16 if is_narrow else 20
+            max_pct = 0.38 if person_id is not None else 0.34 if is_narrow else 0.31
+            rows = con.execute(
+                f"""
+                SELECT m.season_id, po.display_name, pd.display_name, m.gp,
+                       round(m.partial_poss, 1), m.player_pts, m.matchup_fgm, m.matchup_fga,
+                       round(m.matchup_fg_pct, 3), m.matchup_tov, m.matchup_blk,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = pd.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM core.fact_season_matchup m
+                JOIN core.dim_person po ON po.person_id = m.off_player_id
+                JOIN core.dim_person pd ON pd.person_id = m.def_player_id
+                WHERE m.partial_poss >= ? AND m.matchup_fga >= ? AND m.matchup_fg_pct <= ?
+                  AND {my_sql} AND {p_sql} AND {t_sql}
+                ORDER BY m.matchup_fg_pct ASC, m.matchup_fga DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_poss, min_fga, max_pct, *my_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "seasonId": str(r[0]), "scorer": r[1], "defender": r[2], "games": int(r[3]),
+                    "possessions": r[4], "ptsAllowed": int(r[5] or 0), "fgm": int(r[6] or 0),
+                    "fga": int(r[7] or 0), "fgPct": r[8], "tov": int(r[9] or 0), "blk": int(r[10] or 0),
+                    "brefUrl": _bref_player_url(r[11]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "draft_steals":
+            if season_type == "Playoffs":
+                return []
+            dy_sql, dy_args = game_year_clause("dp.draft_year")
+            p_sql, p_args = ("dp.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("dp.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            min_pick = 15 if person_id is not None else 20 if is_narrow else 30
+            rows = con.execute(
+                f"""
+                WITH latest_pick AS (
+                    SELECT person_id, draft_year, overall_pick, team_id
+                    FROM core.fact_draft_pick
+                    WHERE overall_pick IS NOT NULL
+                    QUALIFY ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY draft_year DESC, overall_pick ASC) = 1
+                ),
+                career AS (
+                    SELECT person_id, count(*) AS gp, round(avg(points), 1) AS ppg
+                    FROM core.fact_player_game_stats
+                    WHERE points IS NOT NULL AND (COALESCE(num_minutes, 0) > 0 OR points > 0)
+                    GROUP BY 1 HAVING count(*) >= 80
+                ),
+                asg AS (SELECT person_id, count(*) AS all_stars FROM core.fact_all_star_selection GROUP BY 1),
+                mvps AS (SELECT person_id, count(*) AS mvps FROM core.fact_award_vote WHERE award = 'nba mvp' AND winner = true GROUP BY 1)
+                SELECT dp.draft_year, dp.overall_pick, p.display_name, t.display_name,
+                       COALESCE(a.all_stars, 0), COALESCE(m.mvps, 0), c.ppg, c.gp,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM latest_pick dp
+                JOIN core.dim_person p USING (person_id)
+                JOIN career c USING (person_id)
+                LEFT JOIN core.dim_team t ON t.team_id = dp.team_id
+                LEFT JOIN asg a USING (person_id)
+                LEFT JOIN mvps m USING (person_id)
+                WHERE dp.overall_pick >= ? AND (COALESCE(a.all_stars, 0) >= 1 OR c.ppg >= 13.0)
+                  AND {dy_sql} AND {p_sql} AND {t_sql}
+                ORDER BY COALESCE(m.mvps, 0) * 20 + COALESCE(a.all_stars, 0) * 4 + c.ppg DESC, dp.overall_pick DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_pick, *dy_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "draftYear": int(r[0]), "pick": int(r[1]), "player": r[2], "team": r[3] or "",
+                    "allStars": int(r[4]), "mvps": int(r[5]), "careerPpg": r[6], "careerGames": int(r[7]),
+                    "brefUrl": _bref_player_url(r[8]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "playoff_risers":
+            if season_type == "Regular":
+                return []
+            p_sql, p_args = ("p.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = (
+                "EXISTS (SELECT 1 FROM core.fact_player_game_stats x WHERE x.person_id = p.person_id AND x.team_id = ?)",
+                [team_id],
+            ) if team_id is not None else ("1=1", [])
+            era_parts: list[str] = []
+            era_args: list[Any] = []
+            if from_year is not None:
+                era_parts.append("COALESCE(p.to_year, 2026) >= ?")
+                era_args.append(from_year)
+            if to_year is not None:
+                era_parts.append("COALESCE(p.from_year, 1946) <= ?")
+                era_args.append(to_year)
+            era_sql = " AND ".join(era_parts) if era_parts else "1=1"
+            min_reg = 40 if person_id is not None else 150 if is_narrow else 200
+            min_po = 8 if person_id is not None else 20 if is_narrow else 30
+            min_po_ppg = 10.0 if person_id is not None else 15.0
+            rows = con.execute(
+                f"""
+                WITH agg AS (
+                    SELECT person_id, g.season_type, count(*) AS gp, avg(points) AS ppg
+                    FROM core.fact_player_game_stats pgs
+                    JOIN core.dim_game g USING (game_id)
+                    WHERE g.season_type IN ('Regular', 'Playoffs') AND (COALESCE(num_minutes, 0) > 0 OR points > 0)
+                    GROUP BY 1, 2
+                )
+                SELECT p.display_name, p.from_year, p.to_year,
+                       round(r.ppg, 1), round(po.ppg, 1), round(po.ppg - r.ppg, 1) AS diff, po.gp,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM agg r
+                JOIN agg po ON r.person_id = po.person_id AND r.season_type = 'Regular' AND po.season_type = 'Playoffs'
+                JOIN core.dim_person p ON p.person_id = r.person_id
+                WHERE r.gp >= ? AND po.gp >= ? AND po.ppg >= ?
+                  AND {p_sql} AND {t_sql} AND {era_sql}
+                ORDER BY diff DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_reg, min_po, min_po_ppg, *p_args, *t_args, *era_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "player": r[0], "fromYear": r[1], "toYear": r[2],
+                    "regPpg": r[3], "poPpg": r[4], "diff": r[5], "poGames": int(r[6]),
+                    "brefUrl": _bref_player_url(r[7]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "bargain_stars":
+            if season_type == "Playoffs":
+                return []
+            sy_sql, sy_args = game_year_clause("s.season_end_year")
+            p_sql, p_args = ("s.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("s.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            min_start = 1984 if (from_year is not None or person_id is not None or team_id is not None) else 2010
+            min_ppg = 15.0 if is_narrow else 18.0
+            rows = con.execute(
+                f"""
+                WITH season_stats AS (
+                    SELECT pgs.person_id, (g.season_start + 1) AS season_end_year,
+                           count(*) AS gp, round(avg(pgs.points), 1) AS ppg
+                    FROM core.fact_player_game_stats pgs
+                    JOIN core.dim_game g USING (game_id)
+                    WHERE g.season_type = 'Regular' AND g.season_start >= ? AND pgs.points IS NOT NULL
+                    GROUP BY 1, 2
+                    HAVING count(*) >= 45 AND avg(pgs.points) >= ?
+                )
+                SELECT s.season_end_year, p.display_name, t.display_name, s.salary_usd, st.ppg, st.gp,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM core.fact_player_salary s
+                JOIN season_stats st ON st.person_id = s.person_id AND st.season_end_year = s.season_end_year
+                JOIN core.dim_person p ON p.person_id = s.person_id
+                LEFT JOIN core.dim_team t ON t.team_id = s.team_id
+                WHERE s.salary_usd IS NOT NULL AND s.salary_usd BETWEEN 250000 AND 4500000
+                  AND {sy_sql} AND {p_sql} AND {t_sql}
+                ORDER BY st.ppg DESC, s.salary_usd ASC
+                LIMIT ? OFFSET ?
+                """,
+                [min_start, min_ppg, *sy_args, *p_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "season": str(int(r[0])), "player": r[1], "team": r[2] or "",
+                    "salaryUsd": int(r[3]), "ppg": r[4], "games": int(r[5]),
+                    "brefUrl": _bref_player_url(r[6]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "fired_winning_coaches":
+            if person_id is not None or season_type == "Playoffs":
+                return []
+            cy_sql, cy_args = game_year_clause("cs.season_end_year")
+            t_sql, t_args = ("cs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT cs.season_year, cs.coach_name, t.display_name, cs.wins, cs.losses,
+                       round(cs.win_pct, 3), cs.coaches_in_season, cs.source_url,
+                       (SELECT string_agg(o.coach_name, ', ')
+                        FROM core.fact_coach_season o
+                        JOIN core.fact_coach_season nxt
+                          ON nxt.team_id = o.team_id AND nxt.coach_bbr_slug = o.coach_bbr_slug
+                         AND nxt.season_end_year = o.season_end_year + 1
+                        WHERE o.team_id = cs.team_id AND o.season_year = cs.season_year
+                          AND o.coach_bbr_slug <> cs.coach_bbr_slug) AS replaced_by,
+                       '' AS departure_note
+                FROM core.fact_coach_season cs
+                JOIN core.dim_team t USING (team_id)
+                WHERE cs.coaches_in_season >= 2 AND cs.wins >= 20 AND cs.win_pct >= 0.50
+                  AND {cy_sql} AND {t_sql}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM core.fact_coach_season nxt
+                      WHERE nxt.team_id = cs.team_id AND nxt.coach_bbr_slug = cs.coach_bbr_slug
+                        AND nxt.season_end_year = cs.season_end_year + 1
+                  )
+                ORDER BY cs.win_pct DESC, cs.wins DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*cy_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "season": r[0], "coach": r[1], "team": r[2],
+                    "wins": int(r[3]), "losses": int(r[4]), "winPct": r[5],
+                    "coachesInSeason": int(r[6]), "brefUrl": r[7] or "",
+                    "replacedBy": r[8] or "", "departureNote": r[9] or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "boomerang_stints":
+            if season_type == "Playoffs":
+                return []
+            p_sql, p_args = ("rs.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("rs.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            by_parts: list[str] = []
+            by_args: list[Any] = []
+            if from_year is not None:
+                by_parts.append("EXTRACT(YEAR FROM max(rs.end_date))::INT >= ?")
+                by_args.append(from_year)
+            if to_year is not None:
+                by_parts.append("EXTRACT(YEAR FROM min(rs.start_date))::INT <= ?")
+                by_args.append(to_year)
+            having_extra = (" AND " + " AND ".join(by_parts)) if by_parts else ""
+            min_stints = 2 if (person_id is not None or team_id is not None) else 3
+            rows = con.execute(
+                f"""
+                SELECT p.display_name, t.display_name, count(*) AS stints, sum(rs.games) AS gp,
+                       min(strftime(rs.start_date, '%Y-%m-%d')), max(strftime(rs.end_date, '%Y-%m-%d')),
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM core.fact_roster_spell rs
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_team t USING (team_id)
+                WHERE {p_sql} AND {t_sql}
+                GROUP BY p.person_id, p.display_name, t.display_name
+                HAVING count(*) >= ? AND sum(rs.games) >= 20{having_extra}
+                ORDER BY stints DESC, gp DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*p_args, *t_args, min_stints, *by_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "player": r[0], "team": r[1], "stints": int(r[2]), "games": int(r[3]),
+                    "firstDate": r[4], "lastDate": r[5], "brefUrl": _bref_player_url(r[6]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "combine_freaks":
+            if season_type == "Playoffs" or team_id is not None:
+                return []
+            cy_sql, cy_args = game_year_clause("TRY_CAST(dc.season AS INT)")
+            p_sql, p_args = ("dc.player_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            extra_c = "1=1" if person_id is not None else "(dc.wingspan - dc.height_wo_shoes >= 7.5 OR dc.max_vertical_leap >= 41.0)"
+            rows = con.execute(
+                f"""
+                WITH career AS (
+                    SELECT person_id, count(*) AS gp, round(avg(points), 1) AS ppg
+                    FROM core.fact_player_game_stats WHERE points IS NOT NULL GROUP BY 1
+                )
+                SELECT dc.season, dc.player_name, dc.position,
+                       dc.height_wo_shoes_ft_in, dc.wingspan_ft_in,
+                       round(dc.wingspan - dc.height_wo_shoes, 2) AS plus_ws,
+                       dc.max_vertical_leap, c.gp, c.ppg,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = dc.player_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM core.fact_draft_combine dc
+                LEFT JOIN career c ON c.person_id = dc.player_id
+                WHERE dc.wingspan IS NOT NULL AND dc.height_wo_shoes IS NOT NULL AND c.gp IS NOT NULL
+                  AND {extra_c} AND {cy_sql} AND {p_sql}
+                ORDER BY plus_ws DESC, dc.max_vertical_leap DESC NULLS LAST
+                LIMIT ? OFFSET ?
+                """,
+                [*cy_args, *p_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "season": str(r[0]), "player": r[1], "position": r[2] or "",
+                    "height": r[3] or "", "wingspan": r[4] or "", "plusWingspanIn": r[5],
+                    "maxVertIn": r[6], "careerGames": int(r[7]), "careerPpg": r[8],
+                    "brefUrl": _bref_player_url(r[9]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "crowded_jerseys":
+            if person_id is not None or season_type == "Playoffs":
+                return []
+            jy_sql, jy_args = game_year_clause("TRY_CAST(substr(b.season_year, 1, 4) AS INT) + 1")
+            t_sql, t_args = ("b.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            min_players = 5 if (team_id is not None and (from_year is not None or to_year is not None)) else 10 if (team_id is not None or from_year is not None or to_year is not None) else 18
+            rows = con.execute(
+                f"""
+                SELECT t.display_name, b.jersey_number, count(DISTINCT b.person_id) AS players,
+                       min(b.season_year), max(b.season_year)
+                FROM core.bridge_player_team_season b
+                JOIN core.dim_team t USING (team_id)
+                WHERE b.jersey_number IS NOT NULL AND b.jersey_number <> '' AND {jy_sql} AND {t_sql}
+                GROUP BY 1, 2
+                HAVING count(DISTINCT b.person_id) >= ?
+                ORDER BY players DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*jy_args, *t_args, min_players, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {"team": r[0], "jersey": str(r[1]), "players": int(r[2]), "fromSeason": r[3], "toSeason": r[4], "brefUrl": ""}
+                for r in rows
+            ]
+
+        if cat == "ghost_arenas":
+            if person_id is not None:
+                return []
+            t_sql, t_args = ("(g.home_team_id = ? OR g.away_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
+            rows = con.execute(
+                f"""
+                SELECT g.arena_name, COALESCE(NULLIF(g.arena_city, ''), '') AS city,
+                       max(NULLIF(g.arena_state, '')) AS state, count(*) AS games,
+                       min(strftime(g.game_date, '%Y-%m-%d')), max(strftime(g.game_date, '%Y-%m-%d'))
+                FROM core.dim_game g
+                WHERE g.arena_name IS NOT NULL AND g.arena_name <> ''
+                  AND {st_sql} AND {yr_sql} AND {t_sql}
+                GROUP BY 1, 2
+                HAVING count(*) BETWEEN 1 AND 8
+                ORDER BY games ASC, max(g.game_date) DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*st_list, *yr_args, *t_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {"arena": r[0], "city": r[1] or "", "state": r[2] or "", "games": int(r[3]), "firstDate": r[4], "lastDate": r[5], "brefUrl": ""}
+                for r in rows
+            ]
+
+        if cat == "suitcase_journeymen":
+            if season_type == "Playoffs":
+                return []
+            p_sql, p_args = ("p.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = (
+                "EXISTS (SELECT 1 FROM core.fact_player_game_stats x WHERE x.person_id = p.person_id AND x.team_id = ?)",
+                [team_id],
+            ) if team_id is not None else ("1=1", [])
+            era_parts: list[str] = []
+            era_args: list[Any] = []
+            if from_year is not None:
+                era_parts.append("COALESCE(p.to_year, 2026) >= ?")
+                era_args.append(from_year)
+            if to_year is not None:
+                era_parts.append("COALESCE(p.from_year, 1946) <= ?")
+                era_args.append(to_year)
+            era_sql = " AND ".join(era_parts) if era_parts else "1=1"
+            min_teams = 5 if person_id is not None else 8 if is_narrow else 10
+            rows = con.execute(
+                f"""
+                SELECT p.display_name, count(DISTINCT pgs.team_id) AS teams, count(*) AS gp,
+                       min(g.season_year), max(g.season_year),
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM core.fact_player_game_stats pgs
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_game g USING (game_id)
+                WHERE g.season_type = 'Regular' AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+                  AND {p_sql} AND {t_sql} AND {era_sql}
+                GROUP BY p.person_id, p.display_name
+                HAVING count(DISTINCT pgs.team_id) >= ?
+                ORDER BY teams DESC, gp DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*p_args, *t_args, *era_args, min_teams, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "player": r[0], "teams": int(r[1]), "games": int(r[2]),
+                    "fromSeason": r[3], "toSeason": r[4], "brefUrl": _bref_player_url(r[5]) or "",
+                }
+                for r in rows
+            ]
+
+        if cat == "franchise_lifers":
+            if season_type == "Playoffs":
+                return []
+            p_sql, p_args = ("p.person_id = ?", [person_id]) if person_id is not None else ("1=1", [])
+            t_sql, t_args = ("pt.team_id = ?", [team_id]) if team_id is not None else ("1=1", [])
+            era_parts = []
+            era_args = []
+            if from_year is not None:
+                era_parts.append("COALESCE(p.to_year, 2026) >= ?")
+                era_args.append(from_year)
+            if to_year is not None:
+                era_parts.append("COALESCE(p.from_year, 1946) <= ?")
+                era_args.append(to_year)
+            era_sql = " AND ".join(era_parts) if era_parts else "1=1"
+            min_gp = 300 if person_id is not None else 500 if is_narrow else 900
+            rows = con.execute(
+                f"""
+                WITH player_teams AS (
+                    SELECT pgs.person_id, count(DISTINCT pgs.team_id) AS nteams,
+                           min(pgs.team_id) AS team_id, count(*) AS gp, round(avg(pgs.points), 1) AS ppg,
+                           min(g.season_year) AS first_s, max(g.season_year) AS last_s
+                    FROM core.fact_player_game_stats pgs
+                    JOIN core.dim_game g USING (game_id)
+                    WHERE g.season_type = 'Regular' AND (COALESCE(pgs.num_minutes, 0) > 0 OR COALESCE(pgs.points, 0) > 0)
+                    GROUP BY 1
+                    HAVING count(DISTINCT pgs.team_id) = 1 AND count(*) >= ?
+                )
+                SELECT p.display_name, t.display_name, pt.gp, pt.ppg, pt.first_s, pt.last_s,
+                       (SELECT source_key FROM core.person_source_id WHERE person_id = p.person_id AND source_system = 'basketball_reference' LIMIT 1)
+                FROM player_teams pt
+                JOIN core.dim_person p USING (person_id)
+                JOIN core.dim_team t USING (team_id)
+                WHERE {p_sql} AND {t_sql} AND {era_sql}
+                ORDER BY pt.gp DESC
+                LIMIT ? OFFSET ?
+                """,
+                [min_gp, *p_args, *t_args, *era_args, per_cat, cat_off],
+            ).fetchall()
+            return [
+                {
+                    "player": r[0], "team": r[1], "games": int(r[2]), "ppg": r[3],
+                    "fromSeason": r[4], "toSeason": r[5], "brefUrl": _bref_player_url(r[6]) or "",
+                }
+                for r in rows
+            ]
+
+        return []
+
+    out_filtered: dict[str, list[dict]] = {}
+    for cat in cats:
+        out_filtered[cat] = run_cat(cat, offset)
+    return {
+        "supported": True,
+        "filtered": True,
+        "resolvedPlayer": resolved_player,
+        "categories": out_filtered,
+        "queryMs": int((time.perf_counter() - t0) * 1000),
+    }
+
+
 def _act_player_collisions(con, _real: str, params: dict) -> dict:
     """Mines deep historical/matchup/combine/worst-night anomalies for trending live players."""
     names = [str(x).strip() for x in (params.get("names") or []) if str(x).strip()][:8]
@@ -2403,6 +3472,7 @@ DB_ACTIONS = {
     "on_this_day": _act_on_this_day,
     "records": _act_records,
     "records_bundle": _act_records_bundle,
+    "alchemist_mine": _act_alchemist_mine,
     "fuel_context": _act_fuel_context,
     "story_archetypes": _act_story_archetypes,
     "player_collisions": _act_player_collisions,

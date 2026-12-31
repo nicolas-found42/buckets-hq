@@ -1013,6 +1013,45 @@ details[open] > summary { margin-bottom: 8px; }
 .cmp-box { background: #fff; border: 1px solid var(--field); padding: 10px 12px; }
 .cmp-box h3 { margin: 0 0 6px; font-size: 12px; color: #003399; }
 
+/* Dynamic Story Alchemist workbench */
+.alch-workbench { margin-top: 0; }
+.alch-workbench h2 { text-wrap: balance; }
+.alch-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.alch-grid-primary { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(220px, 1fr); gap: 10px 12px; margin-bottom: 10px; }
+.alch-grid-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 10px 12px; align-items: end; }
+.alch-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.alch-field label { margin: 0; font-size: 11px; color: #1b2d4d; font-weight: 700; }
+.alch-field input, .alch-field select { margin-top: 2px; }
+.alch-field-limit { max-width: 110px; }
+.alch-submit-wrap { display: flex; align-items: flex-end; justify-content: flex-end; }
+.alch-submit-wrap button { width: 100%; min-height: 26px; }
+.alch-more { margin: 10px 0 0; padding: 6px 0 0; border-top: 1px solid #d6d2c2; }
+.alch-more-body { margin-top: 6px; }
+.alch-options { margin: 0 0 8px; background: #fff; }
+.alch-more-row { justify-content: space-between; align-items: flex-start; gap: 12px 18px; }
+.alch-day-field label { margin: 0 0 3px; font-size: 11px; font-weight: 700; }
+.alch-checks { display: grid; gap: 4px; }
+.alch-check { display: inline-flex; align-items: center; gap: 2px; margin: 0; min-height: 24px; }
+.alch-seen-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.alch-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.alch-results-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 10px 0 8px; padding: 7px 10px; background: #eef3fc; border: 1px solid #aebfec; }
+.alch-results-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.alch-list > li { align-items: flex-start; gap: 10px 14px; }
+.alch-pitch-body { min-width: 0; flex: 1; }
+.alch-pitch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 3px; }
+.alch-pitch-meta { margin: 0 0 4px; }
+.alch-pitch-summary { margin: 0; text-wrap: pretty; overflow-wrap: break-word; }
+.alch-pitch-actions { flex: none; align-items: center; }
+@media (max-width: 760px) {
+  .alch-grid-primary { grid-template-columns: minmax(0, 1fr); }
+  .alch-field-limit { max-width: none; }
+  .alch-list > li { flex-direction: column; }
+  .alch-pitch-actions { width: 100%; justify-content: flex-start; }
+}
+@media (pointer: coarse) {
+  .alch-workbench :is(button, select, input:not([type="checkbox"])), .alch-check { min-height: 44px; }
+}
+
 /* References stay separate from the draft media picker. */
 .reference-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px;align-items:start}
 .reference-card {min-width:0;background:white;color:#182a47;border:1px solid #879eca;overflow-wrap:anywhere}

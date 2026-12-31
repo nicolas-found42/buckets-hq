@@ -54,7 +54,7 @@ These files belong to your installation. Keep a private backup of them alongside
 
 ## Local database
 
-[Idea research](cli.md#idea-sources) keeps its publisher catalog and article references in `kv_store` under `idea_publishers`. The separate six-hour search cache in `vault_cache` can expire without removing publishers. Use a full database backup to retain the catalog. `idea_engine_seen` remembers which suggestions were shown, saved or dismissed.
+[Idea research](cli.md#idea-sources) keeps its publisher catalog and article references in `kv_store` under `idea_publishers`. The separate six-hour search cache in `vault_cache` can expire without removing publishers. Use a full database backup to retain the catalog. `idea_engine_seen` remembers which suggestions were shown, saved or dismissed. **Stats vault → Story Alchemist** tracks shown, saved and dismissed pitches in `alchemist_seen` (with per-query rotation rounds in `alchemist_rounds`) and stores recent runs in `vault_cache` under `alchemist`.
 
 Player profiles open from a saved copy in `player_profiles`. HQ also keeps source versions, excerpts, claims, quotations, statistics, relationships, open questions and research attempts in `player_research`. Each entry in `player_revisions` identifies the records used to assemble that version. If the saved copy becomes unreadable, HQ can reconstruct it locally. Earlier findings remain available after a correction or full rebuild.
 
