@@ -42,6 +42,10 @@ export function tone(items) {
     split:scored.length > 1 ? spread(scored.map(m => m.net)) : null };
 }
 
+export function reportStatements(m) {
+  return [...(m.summary || '').split(/(?<=[.!?])\s+/),m.title || ''].filter(Boolean);
+}
+
 export function pulse({ mentions, census, monitoredCounts, start, end, today }, lens) {
   const stop = Date.parse(today);
   const debut = Date.parse(start+'-01-01');
@@ -109,9 +113,19 @@ export function pulse({ mentions, census, monitoredCounts, start, end, today }, 
       criticalCount: links.filter(m => m.net != null && m.net < -10).length,
       firstDate: dates[0] || '',
       lastDate: dates.at(-1) || '',
+      history: [...links].sort((a,b)=>a.at-b.at),
       topArticles: links.slice(0, 3),
     };
   }).sort((a,b) => b.share-a.share || b.count-a.count);
-  return { ...stats, n, items, clusters, entities, z, attention, monitored, monitoredByYear, share:ratio(monitored,total,100),
+  // Bind the assessment to the actual sentence. Corrected reports lose the
+  // old interpretation immediately even when reclassification is offline.
+  const statements=items.filter(m=>m.assessment?.passage && m.url &&
+    reportStatements(m).includes(m.assessment.passage));
+  const aspects=groups(statements,m=>m.assessment.aspect).map(group=>{
+    const entries=[...new Map(group.sort((a,b)=>b.at-a.at).map(m=>[reportingKey(m),m])).values()]
+      .sort((a,b)=>a.at-b.at);
+    return {aspect:group[0].assessment.aspect,entries,positions:distinct(entries.map(e=>e.assessment.position))};
+  }).sort((a,b)=>b.entries.length-a.entries.length);
+  return { ...stats, n, items, clusters, entities, aspects, z, attention, monitored, monitoredByYear, share:ratio(monitored,total,100),
     delta, comparison:delta == null ? '' : usePrior ? 'prior window' : 'other periods' };
 }

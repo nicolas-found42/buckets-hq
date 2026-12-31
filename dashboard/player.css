@@ -273,3 +273,11 @@
 .pt-investigation progress::-webkit-progress-value {
   background:repeating-linear-gradient(to right,transparent 0 8px,white 8px 10px),linear-gradient(#8bdf76,#27ae22,#7ad665);
 }
+
+.pt .pt-account { border-left:3px solid #a6bde7; padding:3px 8px; margin:5px 0; overflow-wrap:anywhere }
+.pt .pt-account small { display:block; color:#40577d }
+.pt .pt-account p { margin:2px 0 }
+.pt .pt-change { background:#f0f5ff; color:#123b7d; padding:4px 6px }
+.pt .pt-aspect, .pt .pt-games { background:#f8faff; border:1px solid #becfe9; border-radius:3px; padding:0 7px; min-width:0 }
+.pt .pt-aspect { margin:4px 0 }
+.pt .pt-games { align-self:start }

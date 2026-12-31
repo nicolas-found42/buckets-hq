@@ -108,7 +108,12 @@ def comparisons(con, pid):
         WHERE p.pid=? AND c.games >= least(200,p.games)
       )
       SELECT *, round(100/(1+sqrt(({squared})/8)),1) similarity FROM distances
-      WHERE similarity IS NOT NULL ORDER BY similarity DESC,pid LIMIT 5
+      WHERE similarity IS NOT NULL
+      QUALIFY row_number() OVER (ORDER BY similarity DESC,pid)<=5
+         OR row_number() OVER (ORDER BY scoring*scoring+boards*boards+creation*creation, similarity DESC,pid)<=5
+         OR row_number() OVER (ORDER BY efficiency, similarity DESC,pid)<=5
+         OR row_number() OVER (ORDER BY age_center*age_center+peak_age*peak_age, similarity DESC,pid)<=5
+      ORDER BY similarity DESC,pid
     """, pid)
     peer_ids = [int(peer['pid']) for peer in peers if peer.get('pid') is not None]
     bio_map = {}
@@ -153,7 +158,8 @@ def comparisons(con, pid):
                    avg(a.points) a_ppg, avg(b.points) b_ppg
             FROM core.fact_player_game_stats a
             JOIN core.fact_player_game_stats b ON a.game_id = b.game_id AND a.team_id <> b.team_id
-            WHERE a.person_id = ? AND b.person_id IN ({placeholders})
+            JOIN core.dim_game g ON a.game_id=g.game_id
+            WHERE g.season_type IN ('Regular','Playoffs') AND a.person_id = ? AND b.person_id IN ({placeholders})
               AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
               AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
             GROUP BY 1
@@ -168,7 +174,7 @@ def comparisons(con, pid):
         peer['different'] = ordered[-1]
         peer['sharedTop'] = ordered[:3]
         peer['differentTop'] = list(reversed(ordered[-2:]))
-        peer['dims'] = {k: _round(peer.get(k), 2) for k in scales}
+        peer['dims'] = {k: _round(peer.get(k), 6) for k in scales}
         card = _career_card(peer)
         card.update(bio_map.get(peer['pid'], {}))
         card['teams'] = team_map.get(peer['pid'], [])[:6]
@@ -194,35 +200,40 @@ def target_career_card(con, pid):
 
 
 def frequent_connections(con, pid):
-    teammates = rows(con, """
-      SELECT b.person_id pid, max(dp.display_name) name, count(*) games,
-             min(g.season_start)+1 first_yr, max(g.season_start)+1 last_yr,
-             countif(g.season_type='Playoffs') playoff_games,
-             round(avg(b.points), 1) teammate_ppg
-      FROM core.fact_player_game_stats a
-      JOIN core.fact_player_game_stats b ON a.game_id=b.game_id AND a.team_id=b.team_id AND b.person_id<>a.person_id
-      JOIN core.dim_game g ON g.game_id=a.game_id
-      JOIN core.dim_person dp ON dp.person_id=b.person_id
-      WHERE a.person_id=? AND g.season_type IN ('Regular','Playoffs')
-        AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
-        AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
-      GROUP BY 1 ORDER BY games DESC, teammate_ppg DESC LIMIT 6
+    # Aggregate the same appearances for the season history and the career
+    # totals. One pair can be teammates and opponents in the same season.
+    records = rows(con, """
+      WITH seasons AS (
+        SELECT b.person_id pid, max(dp.display_name) AS player, a.team_id=b.team_id AS together,
+               g.season_start+1 yr, count(*) games, countif(a.is_win) wins,
+               countif(g.season_type='Playoffs') playoffs,
+               sum(a.points) pts_a, count(a.points) n_a, sum(b.points) pts_b, count(b.points) n_b
+        FROM core.fact_player_game_stats a
+        JOIN core.fact_player_game_stats b ON a.game_id=b.game_id AND b.person_id<>a.person_id
+        JOIN core.dim_game g ON g.game_id=a.game_id
+        JOIN core.dim_person dp ON dp.person_id=b.person_id
+        WHERE a.person_id=? AND g.season_type IN ('Regular','Playoffs')
+          AND a.team_id IS NOT NULL AND b.team_id IS NOT NULL
+          AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
+          AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
+        GROUP BY 1,3,4
+      ), pairs AS (
+        SELECT pid, max(player) AS name, together, sum(games) games, sum(wins) wins,
+               min(yr) first_yr, max(yr) last_yr, sum(playoffs) playoff_games,
+               round(sum(pts_a)/nullif(sum(n_a),0),1) player_ppg, sum(pts_b)/nullif(sum(n_b),0) other_ppg,
+               list(struct_pack(yr:=yr, games:=games, playoffs:=playoffs, wins:=wins) ORDER BY yr) seasons
+        FROM seasons GROUP BY pid,together
+      )
+      SELECT * FROM pairs WHERE together OR other_ppg>=14 OR playoff_games>=4
+      QUALIFY row_number() OVER (PARTITION BY together ORDER BY
+        CASE WHEN together THEN games ELSE playoff_games END DESC, games DESC, other_ppg DESC, pid)<=6
+      ORDER BY together DESC, CASE WHEN together THEN games ELSE playoff_games END DESC, games DESC, other_ppg DESC, pid
     """, pid)
-    opponents = rows(con, """
-      SELECT b.person_id pid, max(dp.display_name) name, count(*) games,
-             countif(a.is_win) wins,
-             countif(g.season_type='Playoffs') playoff_games,
-             round(avg(a.points), 1) player_ppg, round(avg(b.points), 1) opp_ppg
-      FROM core.fact_player_game_stats a
-      JOIN core.fact_player_game_stats b ON a.game_id=b.game_id AND a.team_id<>b.team_id
-      JOIN core.dim_game g ON g.game_id=a.game_id
-      JOIN core.dim_person dp ON dp.person_id=b.person_id
-      WHERE a.person_id=? AND g.season_type IN ('Regular','Playoffs')
-        AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
-        AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
-      GROUP BY 1 HAVING avg(b.points) >= 14 OR countif(g.season_type='Playoffs') >= 4
-      ORDER BY playoff_games DESC, games DESC, opp_ppg DESC LIMIT 6
-    """, pid)
+    teammates, opponents = [], []
+    for record in records:
+        together = record.pop('together')
+        record['teammate_ppg' if together else 'opp_ppg'] = _round(record.pop('other_ppg'))
+        (teammates if together else opponents).append(record)
     return teammates, opponents
 
 
