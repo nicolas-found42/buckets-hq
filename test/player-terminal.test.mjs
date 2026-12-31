@@ -653,3 +653,49 @@ test('Refine, retry, update and full rebuild keep the cumulative source split in
   assert.ok(leads.every(r => end.discovery.some(d => d.url === r.url)));
   assert.equal(reopened.news.local.length, 3);
 });
+
+for (const mode of ['refresh', 'rebuild']) {
+  test(`${mode} clears a departed player's current roster and refreshes offline facts`, async t => {
+    const personId = mode === 'refresh' ? 980100 : 980101;
+    const name = 'Former Guard';
+    let games = 10;
+    setWarehouseRunner(async action => {
+      if (action === 'status') return { available: true };
+      if (action === 'player_dossier') return {
+        found: true, player: { name, personId, fromYear: 2000, toYear: 2001 },
+        career: { Regular: { games, ppg: 10, rpg: 2, apg: 4 } },
+      };
+      if (action === 'player_ledger') return { stints: [{ ...stint, g: games, pts: games * 10 }] };
+    });
+    t.after(() => {
+      setWarehouseRunner(null);
+      db.deleteSavedPlayerProfile('person:' + personId);
+    });
+    const load = (players, options) => terminalProfile(personId, {
+      allowExternal: false, includeBref: false, corpora: { roster: { players } }, ...options,
+    });
+    const roster = [{ name, team: 'Atlanta Hawks', jersey: '9' }];
+    const first = await load(roster);
+    assert.equal(first.terminal.state, 'ACTIVE');
+    assert.match(first.terminal.ref.facts.Habits.text, /10 regular-season games/);
+    const saved = db.getSavedPlayerProfile(personId);
+    const authored = { text: 'Scouted as a passer', url: 'https://example.org/scout', title: 'Scouting report' };
+    saved.profile.terminal.ref.facts.Tactics = authored;
+    db.savePlayerProfile(saved);
+    const unavailable = await load(undefined, { [mode]: true });
+    assert.equal(unavailable.bio.currentTeam, 'Atlanta Hawks');
+    games = 11;
+    const updated = await load(roster, { [mode]: true });
+    assert.match(updated.terminal.ref.facts.Habits.text, /11 regular-season games/);
+    assert.ok(updated.terminal.earlier.some(f => f.label === 'Habits' && f.value.text === first.terminal.ref.facts.Habits.text));
+    await load([], { [mode]: true });
+    const reopened = await terminalProfile(personId);
+    assert.equal(reopened.league.roster, null);
+    assert.deepEqual(reopened.league.rosterHistory, [first.league.roster]);
+    assert.equal(reopened.bio.currentTeam, null);
+    assert.equal(reopened.bio.currentJersey, null);
+    assert.equal(reopened.terminal.state, 'RETIRED');
+    assert.doesNotMatch(reopened.terminal.ref.facts.Ventures.text, /Atlanta Hawks/);
+    assert.deepEqual(reopened.terminal.ref.facts.Tactics, authored);
+  });
+}
