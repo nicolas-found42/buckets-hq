@@ -162,3 +162,29 @@ test('an updated provider replaces an entire incomplete game-log season without 
   assert.equal(stale.lines[0].pts,200);
   assert.equal(stale.lines[0].mp,null);
 });
+
+test('newer player-page totals replace a warehouse stint and retire stale ranks and denominators',()=>{
+  const old={...stint,yr:2027,tm:'GSW',pts:200,team_pts:1000,w:7,l:3,cohort:400,pts_rank:12,
+    points_rank:42,ppg_rank:30,wins_rank:60,threes:30,ows:.5,dws:.5,lg_pace:98};
+  const ref={yr:2027,tm:'GSW',scope:'Regular',g:19,mp:541,pts:540,per:30.7,ws:3.3};
+  const stints=[{...old,yr:2026},old];
+  const {lines}=prepareStats({stints},[ref]);
+  const {career,rows}=ledgerRows(lines,'Regular','Seasons');
+  assert.equal(rows[1].g,19);
+  assert.equal(rows[1].pts_pg,540/19);
+  assert.equal(career.pts,740);
+  assert.equal(career.g,29);
+  assert.equal(lines[1].franchise,old.franchise);
+  assert.ok(Math.abs(rows[1].per-ref.per)<1e-10);
+  for (const key of ['ptsShare','win','pts75','ows','dws','tsPct']) assert.equal(rows[1][key],null,key);
+  for (const key of ['cohort','pts_rank','threes','lg_ts','lg_pace']) assert.ok(lines[1][key]==null,key);
+  assert.equal(rows[0].pts_rank,12);
+  assert.ok(lines.every(r=>r.points_rank==null && r.ppg_rank==null && r.wins_rank==null));
+  const trade=prepareStats({stints:[{...old,tm:'BOS',franchise:2},old]},[ref]);
+  assert.equal(aggregate(trade.lines).g,29);
+  assert.equal(aggregate(trade.lines).pts_rank,undefined);
+  assert.equal(trade.lines[0].team_pts,1000);
+  for (const stale of [{...ref,g:8},{...ref,mp:null}]) {
+    assert.equal(prepareStats({stints},[stale]).lines[1].pts,200);
+  }
+});

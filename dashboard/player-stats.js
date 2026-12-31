@@ -43,6 +43,7 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
       lines.push(row);
     }
   }
+  const updatedSeasons = new Set();
   for (const ref of bref) {
     const matches = lines.filter(r => r.yr === ref.yr && r.scope === ref.scope);
     const oneTeam = matches.length===1 && bref.filter(r=>r.scope===ref.scope && r.yr===ref.yr).length===1;
@@ -50,8 +51,16 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
     if (row) {
       // The player page supplies complete playoff boxes, including old years
       // where individual game logs omit attempts, rebounds or minutes.
-      const newer = ref.g > row.g && !stints.some(r => r.yr===row.yr);
+      const newer = ref.g > row.g;
       if ((row.scope==='Playoffs' || newer) && finite(ref.pts) && finite(ref.mp)) {
+        if (newer && row.scope==='Regular' && stints.some(r => r.yr===row.yr)) {
+          // Only identity survives a warehouse cutoff change. Team totals,
+          // pace, league baselines and missing advanced stats cannot carry over.
+          lines[lines.indexOf(row)] = { ...ref, franchise:row.franchise,
+            age:ref.age ?? row.age, pos:ref.pos || row.pos };
+          updatedSeasons.add(row.yr);
+          continue;
+        }
         // Replace the entire box. Combining 10 games of points with a newer
         // 19-game minute total would quietly corrupt every per-minute rate.
         for (const key of counts) row[key]=ref[key] ?? null;
@@ -66,6 +75,14 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
     } else if (!matches.length || !stints.some(r => r.yr === ref.yr)) lines.push({...ref});
   }
   for (const r of lines) {
+    // Annual ranks repeat on every traded stint. Career ranks repeat on
+    // every season, including the ones whose boxes did not change.
+    if (updatedSeasons.size) {
+      for (const key of ['points_rank','ppg_rank','wins_rank']) delete r[key];
+      if (updatedSeasons.has(r.yr)) {
+        for (const key of Object.keys(r)) if (key.endsWith('_rank') || key==='cohort') delete r[key];
+      }
+    }
     if (!(r.pace>0)) r.pace = r.lg_pace;
     if (!(r.lg_ts>0 && r.lg_ts<1)) r.lg_ts = null;
     r.last = games.findLast(g => g.yr===r.yr && g.scope===r.scope && (g.franchise===r.franchise || g.tm===r.tm))?.date || '';
