@@ -24,10 +24,13 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
     const log = games.filter(g => g.scope === scope);
     records[scope] = {
       highs: Object.fromEntries(highKeys.map(k => [k, best(log,k)])),
-      thresholds: [30,40,50].map(n => log.filter(g => g.pts >= n).length),
+      thresholds: [30,40,50].map(n => log.filter(g => finite(g.pts) && g.pts >= n).length),
       games: log.length,
-      dates: log.map(g => g.date).filter(Boolean),
-      scoredGames: log.filter(g => finite(g.pts)).length,
+      dates: log.map(g => g.date ?? null),
+      // Store gaps rather than duplicating every complete game for each stat.
+      missingDates: Object.fromEntries(highKeys.map(k => [k,
+        log.filter(g => !finite(g[k])).map(g => g.date ?? null),
+      ])),
     };
     for (const stint of groups(log, g => [g.yr,g.franchise ?? g.tm].join('/'))) {
       const { yr, franchise, tm } = stint[0];

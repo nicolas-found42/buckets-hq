@@ -197,3 +197,58 @@ test('a different partial log with the same number of games cannot lower a saved
   assert.equal(partial.records.Regular.highs.pts.pts,51);
   assert.deepEqual(partial.records.Regular.thresholds,[1,1,1]);
 });
+
+test('a gap in one box score column preserves only that high across repeated refreshes', () => {
+  for (const scope of ['Regular','Playoffs']) {
+    for (const key of ['trb','ast','fg','ft','mp']) {
+      const log = value => prepareStats({games:[
+        {...row, scope, date:'2026-01-01', pts:value === 20 ? 51 : 49, [key]:value},
+        {...row, scope, date:'2026-01-02', pts:42, [key]:5},
+      ]});
+      let saved = log(20);
+      for (let i=0; i<2; i++) {
+        saved = retainStats(log(null), JSON.parse(JSON.stringify(saved)));
+        const record = saved.records[scope];
+        assert.equal(record.highs[key][key],20,scope+' '+key);
+        assert.equal(record.highs[key].date,'2026-01-01');
+        assert.equal(record.highs.pts.pts,49);
+        assert.deepEqual(record.thresholds,[2,2,0]);
+      }
+      assert.equal(retainStats(log(0),saved).records[scope].highs[key][key],5);
+    }
+  }
+});
+
+test('a new game cannot mask a lost scoring date or prevent a new verifiable high', () => {
+  const log = (first, extra = []) => prepareStats({games:[
+    {...row,date:'2026-01-01',pts:first,trb:first === null ? null : 20},
+    {...row,date:'2026-01-02',pts:40,trb:5},
+    ...extra,
+  ]});
+  const extra = [{...row,date:'2026-01-03',pts:10,trb:22}];
+  let saved = log(51);
+  for (let i=0; i<2; i++) {
+    saved = retainStats(log(null,extra),saved);
+    assert.equal(saved.records.Regular.highs.pts.pts,51);
+    assert.deepEqual(saved.records.Regular.thresholds,[2,2,1]);
+    assert.equal(saved.records.Regular.highs.trb.trb,22);
+  }
+  const repaired = retainStats(log(49,extra),saved);
+  assert.equal(repaired.records.Regular.highs.pts.pts,49);
+  assert.deepEqual(repaired.records.Regular.thresholds,[2,2,0]);
+});
+
+test('historic gaps allow corrections to known games and legacy records survive partial refreshes', () => {
+  const log = trb => prepareStats({games:[
+    {...row,date:'2026-01-01',trb:null},
+    {...row,date:'2026-01-02',trb},
+    {...row,date:'2026-01-03',trb:5},
+  ]});
+  assert.equal(retainStats(log(15),log(20)).records.Regular.highs.trb.trb,15);
+  const legacy = log(20);
+  const {games,highs,thresholds} = legacy.records.Regular;
+  legacy.records.Regular = {games,highs,thresholds};
+  assert.equal(retainStats(log(null),legacy).records.Regular.highs.trb.trb,20);
+  const differentDates = prepareStats({games:[1,3,4].map(n => ({...row,date:'2026-01-0'+n,trb:5}))});
+  assert.equal(retainStats(differentDates,legacy).records.Regular.highs.trb.trb,20);
+});
