@@ -5,11 +5,13 @@ import { aggregate, ledgerRows, prepareStats } from '../dashboard/player-stats.j
 import { confidence, pulse } from '../dashboard/player-pulse.js';
 import { sections } from '../dashboard/player-slots.js';
 
-const { buildWire, classify, terminalProfile } = await import('../lib/player-terminal.mjs');
+const { buildWire, classify, extractCanonicalTeamMentions, retryProfileSection, terminalProfile } = await import('../lib/player-terminal.mjs');
 const { identity, discover } = await import('../lib/player-sources.mjs');
 const { savePlayerEvidence, referenceFor } = await import('../lib/player-references.mjs');
 const { setWarehouseRunner } = await import('../lib/warehouse.mjs');
 const { parsePlayerPage } = await import('../lib/bref.mjs');
+const { setProfileLlmRunner, PROFILE_LLM_MODEL, PROFILE_LLM_REASONING } = await import('../lib/profile-llm.mjs');
+const { profileToEvidenceRecords, summarizeProfile } = await import('../lib/player-profile.mjs');
 
 const sample = { name:'Stephen Curry', personId:201939, bio:{birthDate:'1988-03-14',brefUrl:'https://www.basketball-reference.com/players/c/curryst01.html'} };
 const stint = { yr:2001,tm:'A',franchise:1,g:10,mp:200,pts:100,fg:40,fga:100,ft:20,fta:25,ast:20,trb:10,
@@ -90,7 +92,7 @@ test('catalog matches are leads only, and an unavailable provider does not erase
   }});
   assert.equal(result.sources.length,1);
   assert.equal(result.items.length,0);
-  assert.equal(result.status.filter(s=>s.includes('unavailable')).length,3);
+  assert.equal(result.status.filter(s=>s.includes('unavailable')).length,5);
 });
 
 test('evidence requires a primary citation, valid slot, date, bounded score and quote',()=>{
@@ -187,4 +189,254 @@ test('newer player-page totals replace a warehouse stint and retire stale ranks 
   for (const stale of [{...ref,g:8},{...ref,mp:null}]) {
     assert.equal(prepareStats({stints},[stale]).lines[1].pts,200);
   }
+});
+
+test('canonical team mentions collapse Nets and Brooklyn Nets into one co-mention entity', async () => {
+  assert.deepEqual(extractCanonicalTeamMentions('Nets and Brooklyn Nets eye Pelicans wing New Orleans Pelicans'), ['Brooklyn Nets', 'New Orleans Pelicans']);
+  const wire = await buildWire(
+    { name: 'Trey Murphy III' },
+    ['Michael Porter Jr.'],
+    [{
+      items: [
+        { published: '2026-12-28', title: 'Trey Murphy III draws interest from Nets and Michael Porter Jr. rumors', url: 'https://example.org/a' },
+        { published: '2026-12-29', title: 'Brooklyn Nets weigh offer to Pelicans for Trey Murphy III', url: 'https://example.org/b' },
+      ],
+    }],
+    '2026-12-30',
+    2027,
+    true,
+  );
+  const p = pulse({ ...wire, start: 2022, end: 2027, today: '2026-12-30' }, '30D');
+  const names = p.entities.map(e => e.name);
+  assert.ok(names.includes('Brooklyn Nets'));
+  assert.ok(!names.includes('Nets'));
+  assert.equal(p.entities.find(e => e.name === 'Brooklyn Nets').count, 2);
+  assert.equal(p.entities.find(e => e.name === 'Brooklyn Nets').kind, 'team');
+  assert.equal(p.entities.find(e => e.name === 'Michael Porter Jr.').kind, 'player');
+});
+
+test('chained Jev + DeepSeek V4.1 Flash pipeline populates every slot, handles section timeout + retry, persists to SQLite, and updates incrementally', async t => {
+  const pid = 1630530;
+  const playerName = 'Trey Murphy III';
+  let extraGame = false;
+  const newsSnap = {
+    items: [
+      { published: '2026-12-28', title: 'Trey Murphy III drops 38 points as Brooklyn Nets monitor trade value', summary: 'Murphy buried eight threes for the Pelicans against Brooklyn.', source: 'ESPN', url: 'https://example.org/tm-1' },
+      { published: '2026-12-29', title: 'Pelicans coach praises Trey Murphy III work ethic and shooting range', summary: 'Teammates say Murphy lives in the gym.', source: 'The Athletic', url: 'https://example.org/tm-2' },
+    ],
+  };
+  db.setSnapshot('news', '2026-12-29', newsSnap);
+
+  const jevStagesSeen = [];
+  const mockJev = async (state, qs) => {
+    const answers = {};
+    for (const [k, q] of Object.entries(qs)) {
+      if (q.type === 'noul') {
+        answers[k] = { type: 'noul', noul: k === 'craft' || k === 'persona' || k === 'quote' ? 0.2 : 0.88 };
+      } else if (q.type === 'choice') {
+        const opts = Object.keys(q.criteria);
+        let pick = opts[0];
+        if (opts.includes('Analytical')) pick = 'Analytical';
+        if (opts.includes('trade_rumor')) pick = 'trade_rumor';
+        if (opts.includes('supports')) pick = 'supports';
+        if (opts.includes('VERIFIED')) pick = 'VERIFIED';
+        if (opts.includes('Press')) pick = 'Press';
+        if (opts.includes('Transaction / business')) pick = 'Transaction / business';
+        // Simulate one contradiction on k0 if entry contains "FAKE_CONTRADICTION"
+        if (k === 'g_0' && JSON.stringify(state).includes('FAKE_CONTRADICTION')) pick = 'contradicts';
+        answers[k] = {
+          type: 'choice',
+          choice: pick,
+          probabilities: Object.fromEntries(opts.map(o => [o, o === pick ? 0.88 : (0.12 / Math.max(1, opts.length - 1))])),
+          confidence: 0.88,
+        };
+      } else if (q.type === 'score') {
+        const val = k.startsWith('sc_') ? 3.2 : 3.4;
+        answers[k] = { type: 'score', score: val, confidence: 0.82 };
+      }
+    }
+    jevStagesSeen.push(Object.keys(qs).join(','));
+    return { answers, cost: 0.0001, tokens: 200, model: 'jev-1.16', revision: 'typesafe/jev-1.16-20261216' };
+  };
+
+  let failVoiceOnce = true;
+  const llmCalls = [];
+  setProfileLlmRunner(async req => {
+    assert.equal(req.provider, 'opencode-go');
+    assert.equal(req.model, PROFILE_LLM_MODEL);
+    assert.equal(PROFILE_LLM_MODEL, 'deepseek-v4.1-flash');
+    assert.deepEqual(req.reasoning, PROFILE_LLM_REASONING);
+    llmCalls.push(req.tag);
+    if (req.tag === 'voice_history' && failVoiceOnce) {
+      failVoiceOnce = false;
+      throw Object.assign(new Error('Timed out generating voice_history section'), { code: 'TIMEOUT' });
+    }
+    const mk = (text, extra = {}) => ({ text, detail: 'Verified context', sourceId: 'S1', ...extra });
+    if (req.tag === 'impact_craft') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0.0002, tokens: { prompt: 300, completion: 200, reasoning: 80 },
+        data: {
+          tagline: 'High-volume 3-and-D wing stretching defenses past the arc',
+          origin: 'Cary Academy → Rice → Virginia → #17 pick in 2021 (NOP)',
+          slots: Object.fromEntries([...sections['Tactical and cultural impact'], ...sections.Craft].map((s, i) => [s, mk(i === 0 ? 'FAKE_CONTRADICTION test text' : `${s} grounded detail for ${playerName}`)])),
+        },
+      };
+    }
+    if (req.tag === 'persona') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0.0002, tokens: { prompt: 300, completion: 200, reasoning: 80 },
+        data: {
+          slots: Object.fromEntries([...sections.Tension, ...sections.Behavior, ...sections.Rituals, ...sections.Friction, ...sections['Beyond basketball']].map(s => [s, mk(`${s} documented trait`)])),
+        },
+      };
+    }
+    if (req.tag === 'voice_history') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0.0002, tokens: { prompt: 300, completion: 200, reasoning: 80 },
+        data: {
+          slots: Object.fromEntries([...sections.Voice, ...sections['In their words'], ...sections.Witnesses, ...sections['Myth audit']].map(s => [
+            s,
+            s.startsWith('Claim') ? mk(`${s} audited`, { verdict: 'VERIFIED', evidence: 'Verified against box score ledger.' }) : mk(`${s} oral history`, { verbatim: false }),
+          ])),
+        },
+      };
+    }
+    if (req.tag === 'narrative_comentions') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0.0002, tokens: { prompt: 300, completion: 200, reasoning: 80 },
+        data: {
+          slots: Object.fromEntries(sections.Lineage.map(s => [s, mk(`${s} basketball lineage`)])),
+          comentionStories: { 'Brooklyn Nets': { headline: 'Trade deadline wing target', story: 'Brooklyn repeatedly surfaces alongside Trey Murphy III in wing trade chatter.' } },
+          clusterStories: { 'Transaction / business': 'Trade interest around Murphy drives current front-office coverage.' },
+        },
+      };
+    }
+    if (req.tag === 'peers_enrichment') {
+      return {
+        model: PROFILE_LLM_MODEL, cost: 0.0002, tokens: { prompt: 300, completion: 200, reasoning: 80 },
+        data: {
+          peerStories: {
+            'Jim Spanarkel': {
+              inCommon: 'Both score efficiently on wing touches with similar per-75 output.',
+              differences: 'Murphy takes far more threes while Spanarkel lived at the foul line.',
+              whoIsPeer: 'Jim Spanarkel (1979–1984) starred at Duke and played five NBA seasons for Philadelphia and Dallas.',
+            },
+          },
+        },
+      };
+    }
+    throw new Error('Unexpected tag ' + req.tag);
+  });
+
+  setWarehouseRunner(async action => {
+    if (action === 'status') return { available: true };
+    if (action === 'player_dossier') {
+      return {
+        found: true,
+        player: { name: playerName, personId: pid, fromYear: 2022, toYear: 2027, brefUrl: 'https://www.basketball-reference.com/players/m/murphtr02.html' },
+        career: { Regular: { games: extraGame ? 292 : 291, ppg: 15.6, rpg: 4.3, apg: 2.0, careerHighPts: 44 } },
+        teams: [{ team: 'New Orleans Pelicans', from: 2022, to: 2027, games: extraGame ? 292 : 291 }],
+        regularHighs: [{ pts: 44, reb: 5, ast: 3, date: '2026-01-24', team: 'NOP', opponent: 'OKC' }],
+      };
+    }
+    if (action === 'player_ledger') {
+      return {
+        names: ['Michael Porter Jr.', 'Jim Spanarkel'],
+        stints: [{ ...stint, yr: 2026, tm: 'NOP', g: extraGame ? 51 : 50, pts: extraGame ? 1020 : 1000 }],
+        games: [{ ...stint, yr: 2026, tm: 'NOP', scope: 'Regular', date: extraGame ? '2026-12-30' : '2026-12-28' }],
+        targetCareer: { games: extraGame ? 292 : 291, ppg: 15.6, rpg: 4.3, apg: 2.0, pts75: 20.4, rts: 4.1, per: 16.2, ws48: 0.135, ws: 26.2, peakAge: 25, debut: 2022, finale: 2027 },
+        comps: [{
+          pid: 78214, player: 'Jim Spanarkel', debut: 1980, finale: 1984, similarity: 82.7,
+          shared: 'scoring', different: 'creation', sharedTop: ['scoring', 'efficiency', 'rating'], differentTop: ['creation', 'peak_age'],
+          dims: { scoring: 0.1, efficiency: 0.2, creation: 1.1 },
+          career: { games: 363, ppg: 12.3, rpg: 3.1, apg: 2.4, pts75: 19.8, rts: 3.5, per: 16.0, ws48: 0.128, ws: 22.1, teams: ['PHI', 'DAL'], position: 'SG', allStars: 0, mvps: 0, isHof: false },
+          h2h: null,
+        }],
+        teammates: [{ pid: 1629627, name: 'Zion Williamson', games: 160, first_yr: 2022, last_yr: 2026, playoff_games: 0, teammate_ppg: 24.5 }],
+        opponents: [{ pid: 1628983, name: 'Shai Gilgeous-Alexander', games: 14, wins: 5, playoff_games: 4, player_ppg: 17.2, opp_ppg: 30.1 }],
+      };
+    }
+  });
+  t.after(() => {
+    setWarehouseRunner(null);
+    setProfileLlmRunner(null);
+    db.deleteSavedPlayerProfile(`person:${pid}`);
+    db.deleteSnapshot('news', '2026-12-29');
+    db.deleteSnapshot('news', '2026-12-30');
+  });
+
+  // 1. Initial build: streams plain-English progress, chains Jev stages, isolates voice_history timeout, saves to SQLite
+  const progressEvents = [];
+  const first = await terminalProfile(pid, {
+    allowExternal: false,
+    includeBref: false,
+    jevAsk: mockJev,
+    onProgress: ev => progressEvents.push(ev),
+  });
+  assert.ok(progressEvents.length >= 4);
+  assert.equal(progressEvents.at(-1).pct, 100);
+  assert.equal(first.terminal.sectionsStatus.impact_craft.status, 'ok');
+  assert.equal(first.terminal.sectionsStatus.persona.status, 'ok');
+  assert.equal(first.terminal.sectionsStatus.voice_history.status, 'timeout');
+  assert.equal(first.terminal.sectionsStatus.narrative_comentions.status, 'ok');
+  assert.equal(first.terminal.sectionsStatus.peers_enrichment.status, 'ok');
+  assert.ok(first.terminal.pipeline.jevCalls >= 4, 'multiple chained Jev calls ran');
+  assert.ok(first.terminal.pipeline.repairedSlots >= 1, 'Stage 6 Jev verification repaired contradicted slot');
+  assert.equal(first.terminal.ref.facts['Public posture · Guarded ↔ Theatrical'].score, 30, 'Jev Stage 4 calibrated score (3.2 -> +30)');
+  assert.match(first.terminal.comentionStories['Brooklyn Nets'].story, /Brooklyn/);
+  assert.match(first.terminal.peerStories['Jim Spanarkel'].inCommon, /efficiently/);
+  assert.ok(db.getSavedPlayerProfile(pid), 'persisted to SQLite player_profiles');
+
+  // 2. Single-section retry populates ONLY voice_history and persists cleanly
+  llmCalls.length = 0;
+  const retried = await retryProfileSection({ personId: pid, section: 'voice_history' }, { allowExternal: false, jevAsk: mockJev });
+  assert.equal(retried.ok, true);
+  assert.deepEqual(llmCalls, ['voice_history']);
+  assert.equal(retried.profile.terminal.sectionsStatus.voice_history.status, 'ok');
+  for (const slot of Object.values(sections).flat()) {
+    assert.ok(retried.profile.terminal.ref.facts[slot]?.text, `slot ${slot} is populated`);
+    assert.doesNotMatch(retried.profile.terminal.ref.facts[slot].text, /source needed/i);
+  }
+
+  // 3. Reopening without refresh loads instantly from SQLite with zero LLM calls
+  llmCalls.length = 0;
+  const cached = await terminalProfile(pid, { allowExternal: false, includeBref: false, jevAsk: mockJev });
+  assert.equal(cached.terminal.persistence.fromCache, true);
+  assert.equal(llmCalls.length, 0);
+
+  // 4. Incremental refresh with NO changes short-circuits cleanly
+  llmCalls.length = 0;
+  const unchanged = await terminalProfile(pid, { refresh: true, allowExternal: false, includeBref: false, jevAsk: mockJev });
+  assert.equal(unchanged.terminal.updateSummary.upToDate, true);
+  assert.equal(llmCalls.length, 0);
+
+  // 5. Incremental refresh when a NEW news story arrives updates narrative_comentions ONLY (keeps persona/peers intact)
+  db.setSnapshot('news', '2026-12-30', {
+    items: [
+      { published: '2026-12-30', title: 'Trey Murphy III shines against New York Knicks in shootout', summary: 'Murphy hit six threes.', source: 'ESPN', url: 'https://example.org/tm-3' },
+    ],
+  });
+  llmCalls.length = 0;
+  const afterNews = await terminalProfile(pid, { refresh: true, allowExternal: false, includeBref: false, jevAsk: mockJev });
+  assert.equal(afterNews.terminal.updateSummary.mode, 'incremental');
+  assert.equal(afterNews.terminal.updateSummary.newArticles, 1);
+  assert.deepEqual(afterNews.terminal.updateSummary.sectionsUpdated, ['narrative_comentions']);
+  assert.deepEqual(llmCalls, ['narrative_comentions']);
+
+  // 6. Incremental refresh when a NEW game is played updates stats-dependent sections only
+  extraGame = true;
+  llmCalls.length = 0;
+  const afterGame = await terminalProfile(pid, { refresh: true, allowExternal: false, includeBref: false, jevAsk: mockJev });
+  assert.equal(afterGame.terminal.updateSummary.statsChanged, true);
+  assert.equal(afterGame.terminal.updateSummary.newGames, 1);
+  assert.ok(afterGame.terminal.updateSummary.sectionsUpdated.includes('impact_craft'));
+  assert.ok(afterGame.terminal.updateSummary.sectionsUpdated.includes('peers_enrichment'));
+  assert.ok(!afterGame.terminal.updateSummary.sectionsUpdated.includes('persona'));
+
+  // 7. Saved profile flows directly into profileToEvidenceRecords & summarizeProfile for Ideas/Posts
+  const evRecords = profileToEvidenceRecords(afterGame);
+  assert.ok(evRecords.some(r => r.kind === 'Saved Dossier'));
+  assert.ok(evRecords.some(r => r.kind === 'Co-mention Story'));
+  const summary = summarizeProfile(afterGame);
+  assert.ok(summary.savedDossier?.tagline);
 });

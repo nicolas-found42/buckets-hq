@@ -34,6 +34,101 @@ function showVaultLoading(target, reason, estimate) {
   return () => clearInterval(timer);
 }
 
+/** Plain-English Windows XP progress screen with live segmented progress bar and step log. */
+function showProfileProgress(target, playerName, { refresh = false, rebuild = false } = {}) {
+  const started = Date.now();
+  const headingText = rebuild
+    ? `Rebuilding profile for ${playerName}`
+    : refresh
+      ? `Updating profile for ${playerName}`
+      : `Preparing profile for ${playerName}`;
+  const steps = [];
+  target.innerHTML = `<div class="pt-progress-card" role="status" aria-live="polite">
+    <div class="pt-progress-head">
+      <b>${esc(headingText)}</b>
+      <span class="pt-progress-meta"><span class="pt-progress-pct">5%</span> · <span class="pt-progress-elapsed">0.0s</span></span>
+    </div>
+    <div class="pt-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5" aria-label="${esc(headingText)}">
+      <div class="pt-xp-bar-fill" style="width:5%"></div>
+    </div>
+    <div class="pt-progress-now">Checking if a saved profile is already on your computer…</div>
+    <div class="pt-progress-detail quiet">Saved profiles open right away. New profiles gather career stats, biographies, news, interviews, and storylines automatically.</div>
+    <ol class="pt-progress-steps"></ol>
+  </div>`;
+
+  const pctEl = $('.pt-progress-pct', target);
+  const elapsedEl = $('.pt-progress-elapsed', target);
+  const barEl = $('.pt-xp-bar', target);
+  const fillEl = $('.pt-xp-bar-fill', target);
+  const nowEl = $('.pt-progress-now', target);
+  const detailEl = $('.pt-progress-detail', target);
+  const listEl = $('.pt-progress-steps', target);
+
+  const timer = setInterval(() => {
+    if (!elapsedEl?.isConnected) { clearInterval(timer); return; }
+    elapsedEl.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
+  }, 200);
+
+  const update = ({ pct = 10, label = '', detail = '', stage = '' } = {}) => {
+    if (!fillEl?.isConnected) return;
+    const clamped = Math.max(3, Math.min(100, Math.round(pct)));
+    pctEl.textContent = `${clamped}%`;
+    barEl.setAttribute('aria-valuenow', String(clamped));
+    fillEl.style.width = `${clamped}%`;
+    if (label) {
+      nowEl.textContent = label;
+      const existing = steps.find(s => s.stage === stage && stage);
+      if (existing) {
+        existing.label = label;
+        existing.detail = detail;
+      } else {
+        for (const s of steps) s.done = true;
+        steps.push({ stage, label, detail, done: clamped >= 100 });
+      }
+      listEl.innerHTML = steps.map(s => `<li class="${s.done ? 'is-done' : 'is-active'}"><span>${s.done ? '✓' : '▸'}</span> <b>${esc(s.label)}</b></li>`).join('');
+    }
+    if (detail) detailEl.textContent = detail;
+  };
+
+  return { update, stop: () => clearInterval(timer) };
+}
+
+async function fetchProfileStream(query, { onProgress, signal }) {
+  const res = await fetch(`/api/player/profile/stream?${query}`, { signal });
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => ({ error: 'Could not load player profile.' }));
+    throw new Error(err.error || 'Could not load player profile.');
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let finalProfile = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; }
+      if (ev.type === 'progress') onProgress?.(ev);
+      else if (ev.type === 'done') finalProfile = ev.profile;
+      else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
+    }
+  }
+  if (buf.trim()) {
+    try {
+      const ev = JSON.parse(buf.trim());
+      if (ev.type === 'done') finalProfile = ev.profile;
+      else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
+    } catch { /* ignore trailing partial */ }
+  }
+  return finalProfile;
+}
+
 function renderCompare(cmp) {
   if (!cmp?.found) return '<p class="quiet">Could not find both players in the NBA Warehouse. Try names or nicknames like "Pistol Pete" and "T-Mac".</p>';
   const { a, b } = cmp;
@@ -303,23 +398,74 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
             <div class="player-popup" hidden><div role="status"></div><div id="player-list" role="listbox" aria-label="Players"></div></div>
           </div>
           <button class="main">Load profile</button>
-        </form><div id="vp-out" style="margin-top:16px"></div>`;
-        const form = $('#vp', panel), out = $('#vp-out', panel), load = $('.main', form);
+        </form><div id="vp-saved" class="pt-saved-strip"></div><div id="vp-out" style="margin-top:14px"></div>`;
+        const form = $('#vp', panel), savedStrip = $('#vp-saved', panel), out = $('#vp-out', panel), load = $('.main', form), input = $('input[name=name]', form);
         let seq = 0;
-        const runLookup = async (playerName, id) => {
+        let activeAbort = null;
+
+        const drawSavedStrip = async () => {
+          try {
+            const data = await api('player/profiles');
+            const list = data?.profiles || [];
+            if (!savedStrip.isConnected) return;
+            if (!list.length) { savedStrip.innerHTML = ''; return; }
+            savedStrip.innerHTML = `<span class="quiet small">Saved profiles:</span> ${list.slice(0, 10).map(item =>
+              `<button type="button" class="pt-saved-chip" data-saved-name="${esc(item.playerName)}" data-saved-id="${esc(item.personId ?? '')}" title="Saved locally · updated ${esc(item.updatedAt.slice(0, 10))}">${esc(item.playerName)} <small>${esc(item.state || '')}</small></button>`
+            ).join('')}`;
+            $$('.pt-saved-chip', savedStrip).forEach(btn => {
+              btn.onclick = () => {
+                const pid = /^\d+$/.test(btn.dataset.savedId || '') ? Number(btn.dataset.savedId) : null;
+                input.value = btn.dataset.savedName;
+                runLookup(btn.dataset.savedName, pid);
+              };
+            });
+          } catch { /* non-fatal */ }
+        };
+
+        const runLookup = async (playerName, id, { refresh = false, rebuild = false } = {}) => {
           const mySeq = ++seq;
-          const stop = showVaultLoading(out, `Loading player records and public sources for ${playerName}`, 'uncached sources can take longer');
+          activeAbort?.abort();
+          activeAbort = new AbortController();
+          const progress = showProfileProgress(out, playerName, { refresh, rebuild });
           load.disabled = true;
-          const query = new URLSearchParams(id == null ? { name: playerName } : { id });
-          const res = await act(null, () => api(`player/profile?terminal=1&${query}`));
-          stop();
+          const query = new URLSearchParams({
+            ...(id == null ? { name: playerName } : { id }),
+            ...(refresh ? { refresh: '1' } : {}),
+            ...(rebuild ? { rebuild: '1' } : {}),
+          });
+          let res = null;
+          let errMsg = '';
+          try {
+            res = await fetchProfileStream(query, {
+              onProgress: ev => { if (mySeq === seq) progress.update(ev); },
+              signal: activeAbort.signal,
+            });
+          } catch (e) {
+            if (e?.name === 'AbortError') { progress.stop(); return; }
+            errMsg = e?.message || 'Could not load the profile.';
+          }
+          progress.stop();
           if (mySeq !== seq || !out.isConnected) return;
           load.disabled = false;
-          if (!res) { out.textContent = 'Could not load the profile. Try again.'; return; }
+          if (!res) {
+            out.innerHTML = `<div class="pt-retry-box" role="alert"><div><b>Could not finish loading ${esc(playerName)}</b><p>${esc(errMsg || 'Please try again.')}</p></div><button type="button" class="main" id="vp-retry-load">Try again</button></div>`;
+            const retryBtn = $('#vp-retry-load', out);
+            if (retryBtn) retryBtn.onclick = () => runLookup(playerName, id, { refresh, rebuild });
+            return;
+          }
           if (!res.found) { out.textContent = 'Player not found. Try a full name or a nickname like T-Mac.'; return; }
-          mountTerminal(out, res, ideaBtn);
+          mountTerminal(out, res, ideaBtn, {
+            onRefresh: (n, pid, opts) => runLookup(n, pid, opts),
+            onOpenPlayer: (n, pid) => {
+              input.value = n;
+              runLookup(n, pid);
+            },
+            onRedraw: scope => { wireIdeas(scope); wireBrefButtons(scope); },
+          });
           wireIdeas(out); wireBrefButtons(out);
+          drawSavedStrip();
         };
+        drawSavedStrip();
         if (prefill) runLookup(prefill);
         wirePlayerPicker(form, api('vault/players'), runLookup);
       } else if (name === 'compare') {

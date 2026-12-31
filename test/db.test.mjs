@@ -20,10 +20,36 @@ test('SQLite WAL schema, KV transactions, savepoints, snapshots, photo cache cap
   for (const table of [
     'kv_store', 'daily_snapshots', 'history_custom', 'assets', 'photo_search_cache',
     'analytics_posts', 'analytics_account', 'analytics_reach', 'comments', 'decisions',
-    'creation_history', 'preferences', 'swipe_file', 'vault_cache',
+    'creation_history', 'preferences', 'swipe_file', 'vault_cache', 'player_profiles',
   ]) {
     assert.equal(typeof status.tables[table], 'number', `table ${table} exists`);
   }
+
+  // Durable saved player profiles CRUD + export/import round-trip
+  db.savePlayerProfile({
+    profileKey: 'person:1630530',
+    personId: 1630530,
+    playerName: 'Trey Murphy III',
+    brefId: 'murphtr02',
+    state: 'ACTIVE',
+    schemaVersion: 2,
+    statsFingerprint: 'stats-fp-1',
+    newsFingerprint: 'news-fp-1',
+    sectionsStatus: { impact_craft: { status: 'ok' } },
+    lastGameDate: '2026-12-28',
+    lastNewsDate: '2026-12-29',
+    profile: { found: true, name: 'Trey Murphy III', terminal: { state: 'ACTIVE' } },
+  });
+  assert.equal(db.getSavedPlayerProfile(1630530)?.playerName, 'Trey Murphy III');
+  assert.equal(db.getSavedPlayerProfile('trey murphy iii')?.profileKey, 'person:1630530');
+  assert.equal(db.listSavedPlayerProfiles().length, 1);
+  const durableExport = db.exportDatabase();
+  assert.equal(durableExport.player_profiles.length, 1);
+  db.deleteSavedPlayerProfile('person:1630530');
+  assert.equal(db.getSavedPlayerProfile(1630530), null);
+  db.importDatabase(durableExport, { replace: true });
+  assert.equal(db.getSavedPlayerProfile(1630530)?.brefId, 'murphtr02');
+  db.deleteSavedPlayerProfile('person:1630530');
 
   // Default retired pool has 64 curated players without any file under data/
   const defaultPool = db.getRetiredPool();

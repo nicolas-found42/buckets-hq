@@ -54,10 +54,27 @@ export function pulse({ mentions, census, start, end, today }, lens) {
       evidence:group.sort((a,b) => b.impact-a.impact), id:'CL-0'+(triggers.indexOf(trigger)+1) };
   }).sort((a,b) => b.share-a.share);
   const entities = distinct(items.flatMap(m => m.entities)).map(name => {
-    const links = items.filter(m => m.entities.includes(name));
+    const links = items.filter(m => m.entities.includes(name)).sort((a,b) => b.impact-a.impact || b.at-a.at);
     const context = groups(links,m => m.context).sort((a,b) => b.length-a.length)[0][0].context;
-    return { name, context, share:100*links.length/n, net:tone(links).net };
-  }).sort((a,b) => b.share-a.share);
+    const kind = links.find(m => m.entityKinds?.[name])?.entityKinds[name] || 'entity';
+    const dates = links.map(m => m.date).filter(Boolean).sort();
+    const t = tone(links);
+    return {
+      name,
+      kind,
+      context,
+      count: links.length,
+      total: n,
+      share: 100 * links.length / n,
+      net: t.net,
+      dominant: t.dominant,
+      positiveCount: links.filter(m => m.net != null && m.net > 10).length,
+      criticalCount: links.filter(m => m.net != null && m.net < -10).length,
+      firstDate: dates[0] || '',
+      lastDate: dates.at(-1) || '',
+      topArticles: links.slice(0, 3),
+    };
+  }).sort((a,b) => b.share-a.share || b.count-a.count);
   return { ...stats, n, items, clusters, entities, z, attention, share:ratio(n,total,100),
     delta:stats.net != null && base.net != null ? stats.net-base.net : null,
     comparison:baseline ? 'lifecycle baseline' : 'prior window', confidence:confidence(n) };

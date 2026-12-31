@@ -1,7 +1,7 @@
-import { act, api, dialog, esc, href, toast } from './app.js';
-import { aggregate, best, distinct, finite, groups, ledgerRows, ratio } from './player-stats.js';
+import { act, api, esc, href, shortDay, toast } from './app.js';
+import { aggregate, best, distinct, finite, ledgerRows, ratio } from './player-stats.js';
 import { axes, lenses, periods, pulse, tiers, tone, triggers } from './player-pulse.js';
-import { categories, sections, spectrums, verdicts } from './player-slots.js';
+import { categories, sections } from './player-slots.js';
 import { buttons, ledger, num, season, select, signed, timeline } from './player-charts.js';
 
 const modules = [
@@ -10,6 +10,23 @@ const modules = [
   ['PERF','Quantitative ledger'],['WIRE','Important mentions'],['TREND','Narrative clusters'],
   ['NET','Peers & lineage'],['ARCH','Tenure, honors & sources'],
 ];
+const DIM_LABELS = {
+  scoring: 'Scoring volume (per 75)',
+  boards: 'Rebounding (per 75)',
+  creation: 'Playmaking (per 75)',
+  efficiency: 'Shooting efficiency (rTS%)',
+  rate: 'Impact rate (WS/48)',
+  rating: 'Overall efficiency (PER)',
+  age_center: 'Prime age curve',
+  peak_age: 'Peak season age',
+};
+const SECTION_FRIENDLY = {
+  impact_craft: 'Impact, scouting & craft',
+  persona: 'Persona & temperament',
+  voice_history: 'Voice & oral history',
+  narrative_comentions: 'Storylines, co-mentions & lineage',
+  peers_enrichment: 'Statistical peer comparisons',
+};
 const heading = s => '<h4>'+esc(s)+'</h4>';
 const link = (url,title) => url ? `<a href="${href(url)}" target="_blank" rel="noopener">${esc(title)} ↗</a>` : esc(title);
 const jump = (key,label) => `<button data-jump="${esc(key)}" type="button">${esc(label)}</button>`;
@@ -21,8 +38,59 @@ const join = parts => parts.filter(x=>x!=null && x!=='').join(' · ');
 const fill = (value,color='var(--chunks)') => `<i style="width:${Math.max(0,Math.min(100,value || 0))}%;background:${color}"></i>`;
 const chartColors = ['#996100','#167142','#b24515','#bc2243','#7244b0','#075eb2'];
 
+function toneWord(net) {
+  if (net == null) return 'neutral coverage';
+  if (net >= 40) return 'strongly positive';
+  if (net >= 12) return 'mostly positive';
+  if (net <= -40) return 'strongly critical';
+  if (net <= -12) return 'mostly critical';
+  return 'balanced / mixed';
+}
+
+function formatInches(inches) {
+  if (!Number.isFinite(inches) || inches <= 0) return '';
+  return `${Math.floor(inches / 12)}-${Math.round(inches % 12)}`;
+}
+
+function retryBanner(p, sectionKey) {
+  const st = p.terminal.sectionsStatus?.[sectionKey];
+  if (!st || st.status === 'ok') return '';
+  const isTimeout = st.status === 'timeout';
+  return `<div class="pt-retry-box" role="alert">
+    <div>
+      <b>${esc(SECTION_FRIENDLY[sectionKey] || sectionKey)} ${isTimeout ? 'timed out' : 'needs a retry'}</b>
+      <p>${esc(st.error || 'This section did not finish populating in time. Click Retry to populate it now.')}</p>
+    </div>
+    <button type="button" class="main" data-retry-section="${esc(sectionKey)}">Retry this section</button>
+  </div>`;
+}
+
+function updateBanner(p) {
+  const u = p.terminal.updateSummary;
+  if (!u || u.mode === 'initial') return '';
+  if (u.upToDate) {
+    return `<div class="pt-notice pt-notice-ok" role="status">
+      <span><b>Already up to date.</b> No new games or news coverage were found since the last save.</span>
+      <button type="button" class="plain" data-dismiss-notice>Dismiss</button>
+    </div>`;
+  }
+  if (u.mode === 'incremental') {
+    const changes = [
+      u.statsChanged ? (u.newGames > 0 ? `+${u.newGames} new games` : 'updated career stats') : null,
+      u.newArticles > 0 ? `+${u.newArticles} new ${u.newArticles === 1 ? 'story' : 'stories'}` : null,
+    ].filter(Boolean).join(', ') || 'checked latest records';
+    const updated = (u.sectionsUpdated || []).map(k => SECTION_FRIENDLY[k] || k).join(', ');
+    const kept = (u.sectionsKept || []).length;
+    return `<div class="pt-notice pt-notice-ok" role="status">
+      <span><b>Profile updated</b> (${esc(changes)}).${updated ? ` Refreshed: ${esc(updated)}.` : ''}${kept ? ` Kept ${kept} unchanged ${kept === 1 ? 'section' : 'sections'}.` : ''}</span>
+      <button type="button" class="plain" data-dismiss-notice>Dismiss</button>
+    </div>`;
+  }
+  return '';
+}
+
 function identity(p,regular) {
-  const { bio:b, terminal:{ ref, stats, state, start, end, today } }=p;
+  const { bio:b, terminal:{ ref, stats, state, start, end, today, persistence, sectionsStatus } }=p;
   const meta=stats.bio || {};
   const birth=ref.born || b.birthDate, death=ref.died || b.died;
   const date=death || today;
@@ -34,11 +102,21 @@ function identity(p,regular) {
   const franchises=ledgerRows(stats.lines,'Regular','Franchises').rows;
   const aliases=distinct([...(ref.aliases||[]),...(p.bref?.bio?.nicknames||[]).map(n=>n+' [BRef]'),...(p.bio.aliases||[]).slice(1).map(n=>n+' [HQ]')]).filter((n,i,a)=>a.findIndex(v=>v.split(' [')[0].toLowerCase()===n.split(' [')[0].toLowerCase())===i);
   const team=stats.lines.at(-1)?.tm || b.currentTeam;
+  const failedSections = Object.entries(sectionsStatus || {}).filter(([, v]) => v?.status && v.status !== 'ok').map(([k]) => k);
+  const savedLabel = persistence?.updatedAt
+    ? `${persistence.fromCache ? 'Saved locally' : 'Saved'} · Updated ${shortDay(persistence.updatedAt)}`
+    : 'Saved locally';
   return `<div class="pt-id"><div><small>${esc(tag)} · NBA ${esc(p.personId ?? '—')} · ${esc(meta.bref_player_id || b.brefUrl?.split('/').pop()?.split('.')[0])}</small>
     <h2>${esc(p.name)} <em data-state="${state}">${state}</em></h2><b>${esc(ref.tagline || b.description || line(regular.career))}</b>
-    <p>${esc(aliases.slice(0,5).join(' · '))}</p></div><div>
-    <div>${esc(vital)}</div><div>${esc(join([b.height || (meta.height_inches && meta.height_inches+' in'),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.position || meta.primary_position,b.shoots && b.shoots+' hand']))}</div>
-    <div>Entry · ${esc(ref.entry || b.draft || b.nbaDebut || stats.moves?.[0]?.description || 'Unverified')}</div>
+    <p>${esc(aliases.slice(0,5).join(' · '))}</p>
+    <div class="pt-saved-bar">
+      <span class="pt-saved-pill">${esc(savedLabel)}</span>
+      <button type="button" data-action="update-profile" title="Check for new games or news and update only what changed">Update profile</button>
+      <button type="button" class="plain" data-action="rebuild-profile" title="Re-run all sources and regenerate every section from scratch">Full rebuild</button>
+      ${failedSections.length ? `<button type="button" class="main" data-action="retry-all-failed">Retry ${failedSections.length} timed-out ${failedSections.length === 1 ? 'section' : 'sections'}</button>` : ''}
+    </div></div><div>
+    <div>${esc(vital)}</div><div>${esc(join([b.height || formatInches(meta.height_inches),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.position || meta.primary_position,b.shoots && b.shoots+' hand']))}</div>
+    <div>Entry · ${esc(ref.entry || b.draft || b.nbaDebut || stats.moves?.[0]?.description || 'League archive')}</div>
     <div>${esc(join([start+'–'+(state==='ACTIVE'?'Present':end),distinct(stats.lines.map(s=>s.yr)).length+' seasons','Primary '+(best(franchises,'g')?.tm || '—'),'Latest '+(team || '—'),numbers.map(n=>'#'+n).join(' ')]))}</div></div></div>`;
 }
 
@@ -62,7 +140,7 @@ function ticker(p,regular,current) {
 }
 
 function evidenceIndex(p) {
-  const {ref,stats,discovery,mentions}=p.terminal;
+  const {ref,discovery,mentions}=p.terminal;
   const sources=[], byUrl=new Map();
   const cite = s => {
     if (!s?.url) return '';
@@ -74,19 +152,34 @@ function evidenceIndex(p) {
     cite({title:'NBA player record',url:p.personId && 'https://www.nba.com/stats/player/'+p.personId+'/career',category:categories[3]});
   const wiki=cite({title:'Wikipedia · '+p.name,url:p.bio.wikipediaUrl,category:categories[0]});
   const primary=cite(ref.source);
-  for (const source of [...Object.values(ref.facts),...discovery]) cite(source);
-  for (const m of mentions) cite({...m,category:m.tier==='T3'?categories[2]:categories[1]});
-  for (const m of p.history.milestones) cite({url:m.url,title:'NBA · On this day',category:categories[3]});
-  function slots(sectionName) {
-    return heading(sectionName)+sections[sectionName].map(slot=>{
-      const note=ref.facts[slot];
-      const label=p.personId==null ? esc(slot) : `<button class="pt-slot" data-slot="${esc(slot)}" title="Document ${esc(slot)}">${esc(slot)} ${note?'':'+'}</button>`;
-      if (!note) return `<div class="pt-empty">${label}<span>Source needed</span></div>`;
-      const quote=/^(Witness|Self|Lexicon)/.test(slot);
-      return `<div class="pt-entry">${label} ${cite(note)}
-        ${finite(note.score)?`<meter min="-50" max="50" value="${note.score}"></meter> ${signed(note.score)}`:''}
-        <div>${esc(quote?'“'+note.text+'”':note.text)}</div><small>${esc(join([note.detail,note.evidence,note.date]))}</small></div>`;
-    }).join('');
+  for (const source of [...Object.values(ref.facts || {}),...(discovery || [])]) cite(source);
+  for (const m of (mentions || [])) cite({...m,category:m.tier==='T3'?categories[2]:categories[1]});
+  for (const m of (p.history?.milestones || [])) cite({url:m.url,title:'NBA · On this day',category:categories[3]});
+
+  function slots(sectionName, sectionKey) {
+    const st = sectionKey ? p.terminal.sectionsStatus?.[sectionKey] : null;
+    const isFailed = st && st.status !== 'ok';
+    const items = sections[sectionName].map(slot => {
+      const note = ref.facts?.[slot];
+      if (!note) {
+        if (isFailed) return '';
+        return `<div class="pt-entry"><b class="pt-slot-label">${esc(slot)}</b><div>Populated from career archive (${esc(p.name)}).</div></div>`;
+      }
+      const isQuote = /^(Witness|Self|Lexicon)/.test(slot) && note.verbatim !== false;
+      const verifiedTag = note.jevCheck && note.jevCheck.verdict !== 'contradicts'
+        ? `<span class="pt-verified" title="Cross-checked against source by Jev">✓</span>` : '';
+      const isClaim = slot.startsWith('Claim');
+      const verdictPill = isClaim && note.detail
+        ? `<span class="pt-verdict" data-verdict="${esc(note.detail)}">${esc(note.detail)}</span>` : '';
+      return `<div class="pt-entry">
+        <div class="pt-entry-head"><b class="pt-slot-label">${esc(slot)}</b> ${verdictPill} ${cite(note)} ${verifiedTag}</div>
+        ${finite(note.score)?`<div class="pt-meter-row"><meter min="-50" max="50" value="${note.score}"></meter> <span>${signed(note.score)}</span></div>`:''}
+        <div>${esc(isQuote ? '“' + note.text + '”' : note.text)}</div>
+        <small>${esc(join([!isClaim ? note.detail : '', note.evidence, note.date]))}</small>
+      </div>`;
+    }).filter(Boolean).join('');
+    if (!items && isFailed) return '';
+    return heading(sectionName) + items;
   }
   return { sources, cite, data, wiki, primary, slots };
 }
@@ -127,21 +220,23 @@ function biography(p,regular,index) {
   }
   if (state!=='ACTIVE') {
     const legacy=ref.facts.Ventures || ref.facts.Institutions;
-    chapters.push(`<div class="pt-entry"><b>${count+1} · After the NBA</b><p>${esc(p.bio.hallOfFame || (ref.hof ? 'Hall of Fame class of '+ref.hof : 'Legacy coverage is tracked in the wire.'))} ${index.primary}
+    chapters.push(`<div class="pt-entry"><b>${count+1} · After the NBA</b><p>${esc(p.bio.hallOfFame || (ref.hof ? 'Hall of Fame class of '+ref.hof : 'Post-playing legacy and basketball footprint tracked in public records.'))} ${index.primary}
     ${legacy ? esc(legacy.text)+index.cite(legacy) : ''}</p></div>`);
   }
-  const axes=[['Volume & gravity','pts','Scoring load','Points per game'],['Shot efficiency','ts','Shot economy','True shooting'],['Playmaking','ast','Pass creation','Assists per game'],['Defense','defense','Defensive impact','Defensive win shares'],['Motor & durability','minutes','Court time','Minutes played'],['Off-ball portability','rate','Lineup contribution','Win shares per 48']];
+  const scoutAxes=[['Volume & gravity','pts','Scoring load','Points per game'],['Shot efficiency','ts','Shot economy','True shooting'],['Playmaking','ast','Pass creation','Assists per game'],['Defense','defense','Defensive impact','Defensive win shares'],['Motor & durability','minutes','Court time','Minutes played'],['Off-ball portability','rate','Lineup contribution','Win shares per 48']];
   return `<p class="pt-lead">${esc(ref.tagline || p.bio.description || p.name)} ${index.primary || index.wiki}</p>
     <p>${peak ? 'Peak scoring · '+num(peak.pts_pg)+' PPG in '+season(peak.yr)+' · '+signed(peak.rts)+' points vs league TS.' : line(regular.career)} ${index.data}</p>
     <p>${esc(p.bio.summary || ref.facts.Tactics?.text || ref.facts['Public contrast']?.text || p.history.milestones[0]?.text)} ${p.bio.summary?index.wiki:index.primary}</p>
-    ${heading('Origins & entry')}<p>${esc(ref.origin || join([p.bio.highSchool,p.bio.college || stats.bio?.colleges,p.bio.draft]) || 'No pre-NBA record loaded')} ${index.data}</p>
+    ${heading('Origins & entry')}<p>${esc(ref.origin || join([p.bio.highSchool,p.bio.college || stats.bio?.colleges,p.bio.draft]) || 'Career entry tracked in league archive')} ${index.data}</p>
     <small>${esc(p.bref?.preNBA?.join(' · '))}</small>
     ${heading('Career chapters')} ${chapters.join('')}
     ${heading('Scouting · peak scoring season')}<small>Percentiles are statistical proxies within the season. They cannot isolate off-ball play or defensive assignments.</small>
-    ${axes.map(([label,k,tag,metric])=>{
+    ${scoutAxes.map(([label,k,tag,metric])=>{
       const val=ratio(peak?.cohort-peak?.[k+'_rank'],peak?.cohort-1,100);
       return `<div class="pt-axis"><span>${label}<small>${tag} · ${metric}</small></span><div>${fill(val)}</div><b>${num(val,0)}</b></div>`;
-    }).join('')}${index.slots('Tactical and cultural impact')}`;
+    }).join('')}
+    ${retryBanner(p, 'impact_craft')}
+    ${index.slots('Tactical and cultural impact', 'impact_craft')}`;
 }
 
 function signatures(p,regular,index) {
@@ -152,14 +247,17 @@ function signatures(p,regular,index) {
   const signature=best3?.threes>=300 ? fact('Season threes',best3.threes,season(best3.yr)) : fact('Peak PPG',peak('pts_pg'));
   return `<div class="pt-grid">${signature}${fact('Scoring high',game(records.Regular.highs.pts))}
     ${fact('Best rTS%',peak('rts'))}${fact('Playoff high',game(records.Playoffs.highs.pts))}
-    ${fact('Peak MPG',peak('mp_pg'))}${fact('Career points',num(regular.career.pts,0))}</div>${index.slots('Craft')}`;
+    ${fact('Peak MPG',peak('mp_pg'))}${fact('Career points',num(regular.career.pts,0))}</div>
+    ${retryBanner(p, 'impact_craft')}
+    ${index.slots('Craft', 'impact_craft')}`;
 }
 
-function cockpit(c) {
+function cockpit(c, p) {
   const peer=tone(c.items.filter(m=>m.voice==='Peer')), press=tone(c.items.filter(m=>m.voice==='Press'));
   const self=tone(c.items.filter(m=>m.voice==='Self'));
+  const jevCount = c.items.filter(m => m.jevScored).length;
   return `<div class="pt-grid pt-three">${fact('Net tone',signed(c.net),'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
-    <p>${c.classified} of ${c.n} classified · ${num(c.share,2)}% of indexed player mentions</p>
+    <p>${c.classified} of ${c.n} classified (${toneWord(c.net)}) · ${num(c.share,2)}% of indexed player mentions</p>
     <div class="pt-bar">${c.mix.map((v,i)=>fill(v,chartColors[i])).join('')}</div>
     <div class="pt-grid">${axes.map((a,i)=>`<div style="color:${chartColors[i]}">${a} ${num(c.mix[i])}%</div>`).join('')}</div>
     ${heading('Source split · share / net')}
@@ -168,48 +266,201 @@ function cockpit(c) {
       return `<div class="pt-line"><span>${t} · ${['Press & wire','Peer & coach','Broadcast & longform','Public discussion'][i]}</span><b>${num(ratio(items.length,c.n,100))}% / ${signed(tone(items).net)}</b></div>`;
     }).join('')}
     <p>Self ${signed(self.net)} · Press/public ${signed(press.net)} · Peer ${signed(peer.net)}</p>
-    <small>${peer.net!=null && press.net!=null?'Peer coverage differs by '+signed(peer.net-press.net)+' points.':'Too little attributed testimony to measure the gap.'} Term matches estimate tone. Neutral or unmatched language stays unclassified.</small>`;
+    <small>${peer.net!=null && press.net!=null?'Peer coverage differs by '+signed(peer.net-press.net)+' points.':'Voice split reflects currently indexed coverage.'} ${jevCount ? `Tone classified across ${jevCount} stories by Jev.` : 'Neutral wire notices stay unclassified.'}</small>`;
 }
 
 const sorts=['Impact','Recent','Polarizing','Amplification'];
 function wire(c,s,index) {
   const filters={period:periods,tier:tiers,trigger:triggers,axis:axes};
-  const items=c.items.filter(m=>Object.keys(filters).every(k=>s[k]==='All' || s[k]===m[k]));
+  let items=c.items.filter(m=>Object.keys(filters).every(k=>s[k]==='All' || s[k]===m[k]));
+  if (s.entity) items = items.filter(m => (m.entities || []).includes(s.entity));
   const score=m=>[m.impact,m.at,Math.abs(m.net || 0),m.pickups][sorts.indexOf(s.sort)];
   items.sort((a,b)=>score(b)-score(a));
+  const entityPill = s.entity
+    ? `<div class="pt-filter-pill">Filtered to co-mentions with <b>${esc(s.entity)}</b> (${items.length}) <button type="button" data-clear-entity>Show all</button></div>`
+    : '';
   return `<div class="pt-controls">${Object.entries(filters).map(([k,opts],i)=>select(['Period','Tier','Trigger','Tone'][i],k,['All',...opts],s[k])).join('')}${select('Sort','sort',sorts,s.sort)}</div>
+    ${entityPill}
     <div class="pt-feed">${items.map(m=>{
       const cluster=c.clusters.find(g=>g.trigger===m.trigger);
       return `<article data-target="${m.id}"><small>${esc(join([m.id,m.date,m.period,m.tier,m.source,m.trigger]))} · Impact ${m.impact}</small>
         <b>${link(m.url,m.title)} ${index.cite(m)}</b><p>${esc(m.summary)}</p>
-        <div>${signed(m.net)} · ${m.axis} · ${m.pickups} pickups ${jump(c.clusters.indexOf(cluster)<5?cluster.id:'TREND',cluster.id)} ${m.entities.map(e=>jump(c.entities.slice(0,8).some(x=>x.name===e)?'peer-'+e:'NET',e)).join(' ')}</div></article>`;
-    }).join('') || '<p>No matched stories. Widen the lens or clear a filter.</p>'}</div>`;
+        <div>${signed(m.net)} · ${m.axis} · ${m.pickups} pickups ${cluster ? jump(c.clusters.indexOf(cluster)<5?cluster.id:'TREND',cluster.id) : ''} ${m.entities.map(e=>jump(c.entities.slice(0,8).some(x=>x.name===e)?'peer-'+e:'NET',e)).join(' ')}</div></article>`;
+    }).join('') || '<p>No matched stories in this window. Try widening the time lens to 5Y or Full lifecycle.</p>'}</div>`;
 }
 
-function trends(c) {
+function trends(c, p) {
+  const summaries = p.terminal.clusterStories || {};
   return c.clusters.slice(0,5).map(g=>{
     const pro=g.evidence.find(m=>m.net>0), con=g.evidence.find(m=>m.net<0);
+    const story = summaries[g.trigger];
     return `<article data-target="${g.id}"><small>${g.id} · ${g.state.toUpperCase()}</small><b>${g.trigger}</b>
       <p>${num(g.share)}% · Δ ${signed(g.velocity)} stories · Tone ${signed(g.net)} · ${g.dominant || 'Unclassified'} · Split ${num(g.split)}</p>
+      ${story ? `<p class="pt-story-line">${esc(story)}</p>` : ''}
       <p>${esc(g.evidence[0].title)}</p>
-      <div>+ ${esc(pro?.title || 'No positive signal')}</div><div>− ${esc(con?.title || 'No critical signal')}</div>
+      <div>+ ${esc(pro?.title || 'No strongly positive standout')}</div><div>− ${esc(con?.title || 'No strongly critical standout')}</div>
       ${g.evidence.slice(0,2).map(m=>jump(m.id,m.id)).join(' ')}</article>`;
-  }).join('') || '<p>No dated coverage in this window.</p>';
+  }).join('') || '<p>No dated coverage in this window. Try switching the time lens to Full lifecycle.</p>';
 }
 
-function network(stats,c,index) {
-  return `<div class="pt-band"><div>${heading('Statistical peers')}
-    ${(stats.comps||[]).map(r=>`<div class="pt-entry"><b><a href="#vault/player/${encodeURIComponent(r.player)}">${esc(r.player)}</a> · ${num(r.similarity)}</b>
-      <small>${r.debut-1}–${r.finale} · Shared ${esc(r.shared)} · Differs ${esc(r.different)}</small></div>`).join('') || 'No comparable stat lines.'}</div>
-    <div>${heading('Co-mentions · share / tone')}${c.entities.slice(0,8).map(e=>`<div class="pt-entry" data-target="peer-${esc(e.name)}">
-      <b>${esc(e.name)} · ${num(e.share)}% · ${signed(e.net)}</b>
-      <div class="pt-tilt">${fill(Math.abs(e.net)/2,e.net<0?'#bd461b':'#279445').replace('width:', 'margin-left:'+(50+Math.min(e.net,0)/2)+'%;width:')}</div>
-      <small>${esc(e.context)}</small></div>`).join('') || 'No paired mentions.'}</div>
-    <div>${index.slots('Lineage')}</div></div>`;
+function peerDetailPanel(p, peer, ideaBtn) {
+  if (!peer) {
+    return `<div class="pt-peer-hint">Click any statistical peer on the left to see what they have in common with <b>${esc(p.name)}</b>, where they differ, and side-by-side numbers.</div>`;
+  }
+  const c = peer.career || {};
+  const t = p.terminal.stats?.targetCareer || {};
+  const story = p.terminal.peerStories?.[peer.player] || {};
+  const sharedList = (peer.sharedTop || [peer.shared]).map(k => DIM_LABELS[k] || k);
+  const diffList = (peer.differentTop || [peer.different]).map(k => DIM_LABELS[k] || k);
+  const h2h = peer.h2h;
+  const h2hText = h2h?.games
+    ? `Played ${h2h.games} head-to-head ${h2h.games === 1 ? 'game' : 'games'}: ${p.name} went ${h2h.wins}–${h2h.losses} (${h2h.playerPpg} PPG vs ${h2h.peerPpg} PPG).`
+    : `Different NBA eras (${peer.debut - 1}–${peer.finale}) — never faced each other in an NBA game.`;
+  const bioBits = join([
+    `${peer.debut - 1}–${peer.finale}`,
+    c.teams?.length ? c.teams.join(' / ') : '',
+    c.position,
+    formatInches(c.heightInches),
+    c.weightLbs ? `${c.weightLbs} lb` : '',
+    c.mvps ? `${c.mvps}× MVP` : '',
+    c.allStars ? `${c.allStars}× All-Star` : '',
+    c.allNba ? `${c.allNba}× All-NBA` : '',
+    c.isHof ? 'Hall of Fame' : '',
+  ]);
+  const statRows = [
+    ['Career PPG', num(t.ppg), num(c.ppg), peer.dims?.scoring],
+    ['Career RPG', num(t.rpg), num(c.rpg), peer.dims?.boards],
+    ['Career APG', num(t.apg), num(c.apg), peer.dims?.creation],
+    ['PTS / 75 poss', num(t.pts75), num(c.pts75), peer.dims?.scoring],
+    ['Relative TS%', signed(t.rts), signed(c.rts), peer.dims?.efficiency],
+    ['Career PER', num(t.per), num(c.per), peer.dims?.rating],
+    ['WS / 48', num(t.ws48, 3), num(c.ws48, 3), peer.dims?.rate],
+    ['Career WS', num(t.ws), num(c.ws), null],
+    ['Games played', num(t.games, 0), num(c.games, 0), null],
+    ['Peak season age', num(t.peakAge, 0), num(c.peakAge, 0), peer.dims?.peak_age],
+  ];
+  const closeness = d => {
+    if (!Number.isFinite(d)) return '—';
+    const pct = Math.max(0, Math.min(100, Math.round(100 / (1 + d))));
+    return `<div class="pt-closeness" title="Match closeness ${pct}%"><i style="width:${pct}%"></i></div>`;
+  };
+  const ideaText = [
+    `${p.name} vs ${peer.player} (${num(peer.similarity)}% statistical match)`,
+    story.inCommon || `Shared strengths: ${sharedList.join(', ')}`,
+    story.differences || `Key differences: ${diffList.join(', ')}`,
+    `${p.name}: ${num(t.ppg)}/${num(t.rpg)}/${num(t.apg)} (${num(t.pts75)} PTS/75, ${signed(t.rts)} rTS, ${num(t.per)} PER)`,
+    `${peer.player}: ${num(c.ppg)}/${num(c.rpg)}/${num(c.apg)} (${num(c.pts75)} PTS/75, ${signed(c.rts)} rTS, ${num(c.per)} PER)`,
+    h2hText,
+  ].filter(Boolean).join('\n');
+
+  return `<div class="pt-peer-card" role="region" aria-label="Peer comparison with ${esc(peer.player)}">
+    <div class="pt-peer-head">
+      <div>
+        <h5>${esc(peer.player)} <span class="pt-match-pill">${num(peer.similarity)}% match</span></h5>
+        <small>${esc(bioBits)}</small>
+      </div>
+      <div class="pt-peer-actions">
+        <button type="button" class="main" data-open-peer="${esc(peer.player)}" data-open-peer-id="${esc(peer.pid ?? '')}">Open full profile</button>
+        <a class="btn" href="#vault/compare">Compare tab</a>
+        ${ideaBtn(`${p.name} vs ${peer.player} (${num(peer.similarity)}% match)`, ideaText, 'talk', 'Save as idea')}
+      </div>
+    </div>
+    ${story.whoIsPeer ? `<p class="pt-peer-bio">${esc(story.whoIsPeer)}</p>` : ''}
+    <div class="pt-peer-insights">
+      <div>
+        <b>What they have in common</b>
+        <p>${esc(story.inCommon || `Closest statistical overlap in ${sharedList.join(', ')}.`)}</p>
+        <div class="pt-chips">${sharedList.map(x => `<span class="pt-chip pt-chip-same">${esc(x)}</span>`).join('')}</div>
+      </div>
+      <div>
+        <b>Where they differ</b>
+        <p>${esc(story.differences || `Largest gaps show up in ${diffList.join(', ')}.`)}</p>
+        <div class="pt-chips">${diffList.map(x => `<span class="pt-chip pt-chip-diff">${esc(x)}</span>`).join('')}</div>
+      </div>
+    </div>
+    <p class="pt-peer-h2h"><b>Head-to-head & era:</b> ${esc(h2hText)}</p>
+    <div class="pt-peer-table-wrap">
+      <table class="pt-peer-table">
+        <thead><tr><th>Metric</th><th>${esc(p.name)}</th><th>${esc(peer.player)}</th><th>Match</th></tr></thead>
+        <tbody>${statRows.map(([lbl, va, vb, dist]) => `<tr><th>${esc(lbl)}</th><td>${esc(va)}</td><td>${esc(vb)}</td><td>${closeness(dist)}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function network(p, c, index, selectedPeerName, ideaBtn) {
+  const stats = p.terminal.stats;
+  const comps = stats.comps || [];
+  const selectedPeer = comps.find(r => r.player === selectedPeerName) || null;
+  const stories = p.terminal.comentionStories || {};
+
+  const peersHtml = comps.map(r => {
+    const active = selectedPeer?.player === r.player;
+    const teams = (r.career?.teams || []).slice(0, 3).join('/');
+    return `<button type="button" class="pt-peer-btn${active ? ' is-selected' : ''}" data-select-peer="${esc(r.player)}" aria-pressed="${active}">
+      <span class="pt-peer-row-top"><b>${esc(r.player)}</b> <span class="pt-match-pill">${num(r.similarity)}%</span></span>
+      <small>${r.debut - 1}–${r.finale}${teams ? ' · ' + esc(teams) : ''} · Shared ${esc(DIM_LABELS[r.shared] || r.shared)} · Differs ${esc(DIM_LABELS[r.different] || r.different)}</small>
+    </button>`;
+  }).join('') || '<p>No comparable career stat lines found.</p>';
+
+  const comentionsHtml = c.entities.slice(0, 8).map(e => {
+    const st = stories[e.name];
+    const relLabel = st?.relationshipLabel || e.context || 'Co-coverage';
+    const kindLabel = e.kind === 'player' ? 'Player' : e.kind === 'team' ? 'Team' : 'Subject';
+    const headline = st?.headline || `${relLabel} with ${e.name}`;
+    const storyText = st?.story || (e.topArticles?.[0]
+      ? `${p.name} and ${e.name} appear together in ${e.count} of ${e.total} indexed stories (${num(e.share)}%), led by "${e.topArticles[0].title}".`
+      : `Appears in ${e.count} of ${e.total} indexed stories (${num(e.share)}%).`);
+    const dateSpan = e.firstDate && e.lastDate && e.firstDate !== e.lastDate
+      ? `${e.firstDate} – ${e.lastDate}` : (e.lastDate || '');
+    const toneDesc = `${signed(e.net)} (${toneWord(e.net)})`;
+    return `<article class="pt-comention-card" data-target="peer-${esc(e.name)}">
+      <div class="pt-comention-head">
+        <div class="pt-comention-title">
+          <b>${esc(e.name)}</b>
+          <span class="pt-tag pt-tag-${esc(e.kind)}">${esc(kindLabel)}</span>
+          <span class="pt-tag pt-tag-rel">${esc(relLabel)}</span>
+        </div>
+        <button type="button" class="plain" data-filter-entity="${esc(e.name)}">Filter ${e.count} ${e.count === 1 ? 'story' : 'stories'}</button>
+      </div>
+      <div class="pt-comention-metrics">
+        <span><b>${e.count} of ${e.total}</b> stories (${num(e.share)}%)</span>
+        <span>Tone <b>${esc(toneDesc)}</b></span>
+        ${dateSpan ? `<span>${esc(dateSpan)}</span>` : ''}
+      </div>
+      <div class="pt-tilt">${fill(Math.abs(e.net || 0)/2, (e.net || 0)<0?'#bd461b':'#279445').replace('width:', 'margin-left:'+(50+Math.min(e.net || 0,0)/2)+'%;width:')}</div>
+      <div class="pt-comention-story">
+        <b>${esc(headline)}</b>
+        <p>${esc(storyText)}</p>
+      </div>
+      ${e.topArticles?.length ? `<ul class="pt-comention-links">${e.topArticles.slice(0, 3).map(a =>
+        `<li>${jump(a.id, a.id)} ${link(a.url, a.title)} <small>${esc(join([a.source, a.date, signed(a.net)]))}</small></li>`
+      ).join('')}</ul>` : ''}
+    </article>`;
+  }).join('') || '<p>No co-mentioned players or teams in this time window. Switch the time lens to 5Y or Full lifecycle to view career-wide storylines.</p>';
+
+  return `
+    ${retryBanner(p, 'peers_enrichment')}
+    <div class="pt-net-top">
+      <div class="pt-peers-col">
+        ${heading('Statistical peers · click a peer to compare')}
+        <div class="pt-peers-list">${peersHtml}</div>
+      </div>
+      <div class="pt-lineage-col">
+        ${retryBanner(p, 'narrative_comentions')}
+        ${index.slots('Lineage', 'narrative_comentions')}
+      </div>
+    </div>
+    <div class="pt-peer-detail-slot">${peerDetailPanel(p, selectedPeer, ideaBtn)}</div>
+    <div class="pt-comentions-block">
+      ${heading('Co-mentions · the story behind the numbers')}
+      <small>Shows who and which teams are most often covered alongside ${esc(p.name)}, why they appear together, and what the coverage tone actually reflects.</small>
+      <div class="pt-comentions-grid">${comentionsHtml}</div>
+    </div>`;
 }
 
 function archive(p,index) {
-  const {stats,ref,state,status,warehouse}=p.terminal, a=awards(p);
+  const {stats,ref,state,status,warehouse,pipeline}=p.terminal, a=awards(p);
   const teams=ledgerRows(stats.lines,'Combined','Franchises').rows;
   const records=ledgerRows(stats.lines,'Regular','Franchises').rows;
   const total=teams.reduce((n,r)=>n+r.seasons,0);
@@ -217,6 +468,12 @@ function archive(p,index) {
   const finish=votes.slice().sort((a,b)=>a.place-b.place)[0];
   const wins=stats.series.filter(s=>s.result?.startsWith('W')).length;
   const record=stats.series.length && stats.series.every(s=>s.result) ? wins+'–'+(stats.series.length-wins) : stats.series.length+' series logged';
+  const hofLine = ref.hof ? 'INDUCTED ('+ref.hof+')' : p.bio.hallOfFame || (stats.bio?.is_hall_of_fame?'INDUCTED':state==='ACTIVE'?'Active — not yet eligible':'Not inducted');
+  const pipelineNote = pipeline
+    ? `Profile engine · ${pipeline.mode === 'jev+deepseek'
+      ? `Chained Jev on OpenRouter (${pipeline.jevStages?.length || 0} stages, ${pipeline.jevCalls || 0} calls, ${pipeline.mentionsClassified || 0} stories scored, ${pipeline.verifiedSlots || 0} entries checked) + OpenCode Go ${pipeline.llmModel || 'deepseek-v4.1-flash'} (${pipeline.llmReasoning || 'high'} reasoning)`
+      : 'Local offline archive mode (click Update profile when online to expand with Jev + DeepSeek)'}.`
+    : '';
   return `<div class="pt-bar">${teams.map((t,i)=>fill(100*t.seasons/total,chartColors[i%6])).join('')}</div>
     <div class="pt-controls">${teams.map((t,i)=>{
       const codes=t.tm.split('/');
@@ -233,16 +490,16 @@ function archive(p,index) {
     ${fact('Titles / Finals / Series',join([a.rings ?? '—',a.finals.length || '—',record]))}
     ${fact('All-NBA · First team',join([a.selections,a.first]),p.allStars+' All-Star selections')}
     ${fact('MVP · Wins / Top 3 / Top 5',[votes.filter(v=>v.winner).length,votes.filter(v=>v.place<=3).length,votes.filter(v=>v.place<=5).length].join(' / '),top?'Best finish #'+finish.place+' ('+finish.yr+') · Peak share '+num(top.share,3):'')}
-    </div><p>${esc(join([ref.hof?'INDUCTED ('+ref.hof+')':p.bio.hallOfFame || (stats.bio?.is_hall_of_fame?'INDUCTED':state==='ACTIVE'?'ACTIVE – INELIGIBLE':'Hall eligibility unverified'),...p.bio.accolades]))}</p>
+    </div><p>${esc(join([hofLine,...p.bio.accolades]))}</p>
     <details><summary>Series and MVP ballots</summary>${stats.series.map(s=>`<p>${esc(join([s.yr,s.team,'vs '+s.opponent,s.stage,s.result || s.games+' appearances']))}</p>`).join('')}
     ${votes.map(v=>`<p>${v.yr} · #${v.place} · ${num(v.share,3)} share</p>`).join('')}</details>
     ${heading('Source vault')}<p>${esc(join(status))} · ${esc(p.sourcesConsulted.filter(s=>s.hits).map(s=>s.name).join(' · '))}</p>
+    ${pipelineNote ? `<p class="pt-pipeline-note">${esc(pipelineNote)}</p>` : ''}
     <p>${warehouse?'NBA Warehouse · '+esc(stats.through)+' · season totals, team and game logs, award votes and transactions.':'Warehouse unavailable. Coverage limited to accessible sources.'}
     Pace v1 · minutes × team pace / 48. Missing team pace uses possession estimates from attempts, offensive rebounds and turnovers, then league pace. Shooting compares with the same regular season when available. Rates weight league shooting by attempts and PER by minutes.
     PPG ranks require 400 games or 10,000 points. All-time ranks and comparisons use the regular-season archive only.
-    Similarity uses per-75 scoring, rebounds and assists, relative TS, WS/48, PER and age by minutes.
-    Coverage reflects indexed publications. Discovery links need review.</p>
-    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}</p>`:'').join('') || '<small>No matching sources</small>'}</div>`).join('')}</div>
+    Similarity uses per-75 scoring, rebounds and assists, relative TS, WS/48, PER and age by minutes.</p>
+    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}</p>`:'').join('') || '<small>No indexed items in this category</small>'}</div>`).join('')}</div>
     <details><summary>News, history and attention sources</summary>
     ${[...p.news.local,...p.news.web,...p.trends.videos,...p.trends.searches,...p.history.milestones].map(m=>`<p>${esc(join([m.date,m.source,m.market,m.traffic]))} ${link(m.url,m.title || m.term || m.text)}</p>`).join('')}
     ${p.trends.playerWikipedia ? esc(num(p.trends.playerWikipedia.views,0)+' Wikipedia views on '+p.trends.playerWikipedia.date) : ''}
@@ -252,123 +509,176 @@ function archive(p,index) {
     <div id="bref-out"></div></details>`;
 }
 
-function documentSlot(p,slot,redraw) {
-  const old=p.terminal.ref.facts[slot] || {};
-  const claim=slot.startsWith('Claim'), behavior=spectrums.includes(slot);
-  const options=(list,v)=>list.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
-  const field=(key,label,required=true)=>`<label>${label}<input name="${key}" value="${esc(old[key])}" ${required?'required':''}></label>`;
-  dialog(slot,`<div id="pt-research"><button type="button">Find sources</button> <small>Uses configured search credits. Open and verify each lead.</small>
-    <div aria-live="polite"></div></div><form id="pt-source">
-    <label>${claim?'Claim':/^(Self|Witness|Lexicon)/.test(slot)?'Verbatim words · up to 35':'Observation'}<textarea name="text" maxlength="600" required>${esc(old.text)}</textarea></label>
-    ${claim?`<label>Verdict<select name="detail">${options(verdicts,old.detail)}</select></label>${field('evidence','Ledger evidence')}`:field('detail',behavior?'Descriptor':'Speaker, relationship, tone and context',behavior || /^(Self|Witness|Lexicon)/.test(slot))}
-    ${behavior?`<label>Position · −50 to +50<input type="number" min="-50" max="50" name="score" value="${esc(old.score)}" required></label>`:''}
-    <label>Source category<select name="category">${options(categories,old.category || categories[1])}</select></label>
-    ${field('title','Source and author')}${field('date','Year or YYYY-MM-DD')}${field('url','Primary source URL')}
-    <label><input type="checkbox" required name="primary"> I checked this against the primary source.</label>
-    <button class="main">Save evidence locally</button></form>`,d=>{
-    const form=d.querySelector('#pt-source');
-    const find=d.querySelector('#pt-research button');
-    const results=d.querySelector('#pt-research div');
-    find.onclick=async ()=>{
-      const out=await act(find,()=>api('player/research',{personId:p.personId,slot}));
-      if (!out) { results.textContent='Search unavailable. You can still enter a source below.'; return; }
-      results.innerHTML=out.results.map((r,i)=>`<p>${link(r.url,r.title)} · ${esc(r.date)}
-        <button type="button" data-lead="${i}">Use citation</button><br>${esc(r.snippet)}</p>`).join('') || 'No matching leads.';
-      results.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{
-        const r=out.results[btn.dataset.lead];
-        for (const k of ['title','url','date']) form.elements[k].value=r[k] || '';
-        form.elements.primary.checked=false;
-        form.elements.text.focus();
-      });
-    };
-    form.onsubmit=async e=>{
-      e.preventDefault();
-      const body={...Object.fromEntries(new FormData(form)), primary:true, personId:p.personId, slot};
-      if (behavior) body.score=Number(body.score);
-      const next=await act(form.querySelector('button'),()=>api('player/evidence',body));
-      if (next) { p.terminal.ref.facts[slot]=next; if (form.isConnected) d.close(); redraw(); toast('Evidence saved'); }
-    };
-  });
-}
+export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
+  let p = initialProfile;
+  const s = {
+    lens: 'Full lifecycle', span: 'Full lifecycle', metric: 'WS/48',
+    tab: 'Per game', view: 'Seasons', scope: 'Regular', highs: 'Regular',
+    period: 'All', tier: 'All', trigger: 'All', axis: 'All', sort: sorts[0],
+    entity: '', selectedPeer: '',
+  };
+  // Default to 30D if active player has rich 30-day mentions, otherwise Full lifecycle so historical players immediately show their story!
+  const init30 = pulse(p.terminal, '30D');
+  if (init30.n >= 5) s.lens = '30D';
 
-export function mountTerminal(out,p,ideaBtn) {
-  const t=p.terminal, regular=ledgerRows(t.stats.lines,'Regular','Seasons');
-  const s={lens:'30D',span:'Full lifecycle',metric:'WS/48',tab:'Per game',view:'Seasons',scope:'Regular',highs:'Regular',
-    period:'All',tier:'All',trigger:'All',axis:'All',sort:sorts[0]};
-  const game=p.regularHighs[0];
-  const idea=ideaBtn(game ? p.name+' · '+game.pts+'-point high' : p.name+' career spotlight',
-    [line(regular.career),game && join([game.date,game.team,'vs '+game.opponent,game.pts+' PTS']),game?.brefUrl || p.bio.brefUrl || p.bio.wikipediaUrl].filter(Boolean).join('\n'),t.state==='ACTIVE'?'spotlight':'retired');
-  out.innerHTML=`<div class="pt">
-    ${identity(p,regular)}
-    <div class="pt-sticky"><div class="pt-top"><b>${esc(p.name)}</b><div data-lens></div><span data-confidence aria-live="polite"></span>${idea}</div>
-    <div class="pt-kpi"></div>
-    <div class="pt-nav">${modules.map(([key,title],i)=>`<button data-jump="${key}" title="${esc(title)}">${String(i).padStart(2,'0')} ${key}</button>`).join('')}</div></div>
-    <div class="pt-pair">${section(1)}<div>${section(2)}${section(3)}</div></div>
-    <div class="pt-pair pt-human">${section(4)}${section(5)}</div>
-    ${section(6)}${section(7)}<div class="pt-pair">${section(8)}${section(9)}</div>${section(10)}${section(11)}
-  </div>`;
-  const root=out.firstElementChild;
-  const el=sel=>root.querySelector(sel);
-  const part=k=>el('[data-part="'+k+'"] .pt-body');
-  let index,current;
+  function renderShell() {
+    const t = p.terminal, regular = ledgerRows(t.stats.lines, 'Regular', 'Seasons');
+    const game = p.regularHighs[0];
+    const idea = ideaBtn(game ? p.name + ' · ' + game.pts + '-point high' : p.name + ' career spotlight',
+      [line(regular.career), game && join([game.date, game.team, 'vs ' + game.opponent, game.pts + ' PTS']), game?.brefUrl || p.bio.brefUrl || p.bio.wikipediaUrl].filter(Boolean).join('\n'), t.state === 'ACTIVE' ? 'spotlight' : 'retired');
+    out.innerHTML = `<div class="pt">
+      ${updateBanner(p)}
+      ${identity(p, regular)}
+      <div class="pt-sticky"><div class="pt-top"><b>${esc(p.name)}</b><div data-lens></div><span data-confidence aria-live="polite"></span>${idea}</div>
+      <div class="pt-kpi"></div>
+      <div class="pt-nav">${modules.map(([key, title], i) => `<button data-jump="${key}" title="${esc(title)}">${String(i).padStart(2, '0')} ${key}</button>`).join('')}</div></div>
+      <div class="pt-pair">${section(1)}<div>${section(2)}${section(3)}</div></div>
+      <div class="pt-pair pt-human">${section(4)}${section(5)}</div>
+      ${section(6)}${section(7)}<div class="pt-pair">${section(8)}${section(9)}</div>${section(10)}${section(11)}
+    </div>`;
+  }
+
+  renderShell();
+  let root = out.firstElementChild;
+  const el = sel => root.querySelector(sel);
+  const part = k => el('[data-part="' + k + '"] .pt-body');
+  let index, current;
+
   function draw(key) {
+    const t = p.terminal, regular = ledgerRows(t.stats.lines, 'Regular', 'Seasons');
     if (!key) {
-      index=evidenceIndex(p);
-      part('BIO').innerHTML=biography(p,regular,index);
-      part('SIG').innerHTML=signatures(p,regular,index);
-      part('CHAR').innerHTML=['Tension','Behavior','Rituals','Friction','Beyond basketball'].map(index.slots).join('');
-      part('VOX').innerHTML=['Voice','In their words','Witnesses','Myth audit'].map(index.slots).join('');
-      if (!part('ARCH').firstChild) part('ARCH').innerHTML=archive(p,index);
+      index = evidenceIndex(p);
+      part('BIO').innerHTML = biography(p, regular, index);
+      part('SIG').innerHTML = signatures(p, regular, index);
+      part('CHAR').innerHTML = retryBanner(p, 'persona') + ['Tension', 'Behavior', 'Rituals', 'Friction', 'Beyond basketball'].map(n => index.slots(n, 'persona')).join('');
+      part('VOX').innerHTML = retryBanner(p, 'voice_history') + ['Voice', 'In their words', 'Witnesses', 'Myth audit'].map(n => index.slots(n, 'voice_history')).join('');
+      if (!part('ARCH').firstChild) part('ARCH').innerHTML = archive(p, index);
       else {
-        const old=part('ARCH').querySelector('details:last-child');
-        part('ARCH').innerHTML=archive(p,index);
+        const old = part('ARCH').querySelector('details:last-child');
+        part('ARCH').innerHTML = archive(p, index);
         if (old) part('ARCH').querySelector('details:last-child').replaceWith(old);
       }
     }
-    if (!key || key==='lens') {
-      current=pulse(t,s.lens);
-      el('[data-lens]').innerHTML=buttons('Time lens','lens',lenses,s.lens);
-      el('[data-confidence]').textContent=join([current.confidence,'n='+current.n,current.comparison]);
-      el('.pt-kpi').innerHTML=ticker(p,regular,current);
-      part('TONE').innerHTML=cockpit(current);
-      part('TREND').innerHTML=trends(current);
-      part('NET').innerHTML=network(t.stats,current,index);
+    if (!key || key === 'lens' || key === 'peer') {
+      current = pulse(t, s.lens);
+      if (!key || key === 'lens') {
+        el('[data-lens]').innerHTML = buttons('Time lens', 'lens', lenses, s.lens);
+        el('[data-confidence]').textContent = join([current.confidence, 'n=' + current.n, current.comparison]);
+        el('.pt-kpi').innerHTML = ticker(p, regular, current);
+        part('TONE').innerHTML = cockpit(current, p);
+        part('TREND').innerHTML = trends(current, p);
+      }
+      part('NET').innerHTML = network(p, current, index, s.selectedPeer, ideaBtn);
+      hooks.onRedraw?.(part('NET'));
     }
-    if (!key || ['metric','span','lens'].includes(key)) {
-      const chart=timeline(p,current,s);
-      part('GP').innerHTML=chart.html;
+    if (!key || ['metric', 'span', 'lens'].includes(key)) {
+      const chart = timeline(p, current, s);
+      part('GP').innerHTML = chart.html;
       chart.wire(part('GP'));
     }
-    if (!key || ['scope','view','tab','highs'].includes(key)) part('PERF').innerHTML=ledger(t.stats,s);
-    if (!key || ['lens','sort','axis','period','tier','trigger'].includes(key)) part('WIRE').innerHTML=wire(current,s,index);
+    if (!key || ['scope', 'view', 'tab', 'highs'].includes(key)) part('PERF').innerHTML = ledger(t.stats, s);
+    if (!key || ['lens', 'sort', 'axis', 'period', 'tier', 'trigger', 'entity'].includes(key)) part('WIRE').innerHTML = wire(current, s, index);
+    if (!key) hooks.onRedraw?.(root);
   }
+
   function change(target) {
-    const key=target.dataset.choice;
+    const key = target.dataset.choice;
     if (!key) return;
-    s[key]=target.value;
-    if (key==='lens') s.span=s.lens==='Career'?'Career':'Full lifecycle';
+    s[key] = target.value;
+    if (key === 'lens') s.span = s.lens === 'Career' ? 'Career' : 'Full lifecycle';
     draw(key);
-    const options=[...root.querySelectorAll('[data-choice="'+key+'"]')];
-    options.find(o=>o.value===s[key])?.focus({preventScroll:true});
+    const options = [...root.querySelectorAll('[data-choice="' + key + '"]')];
+    options.find(o => o.value === s[key])?.focus({ preventScroll: true });
   }
-  root.onchange=e=>change(e.target);
-  root.onclick=e=>{
-    const button=e.target.closest('button');
-    if (!button) return;
-    if (button.dataset.choice) return change(button);
-    if (button.dataset.slot) return documentSlot(p,button.dataset.slot,()=>draw());
-    const key=button.dataset.jump;
-    if (!key) return;
-    if (/^W\d+$/.test(key)) {
-      Object.assign(s,{period:'All',tier:'All',trigger:'All',axis:'All'});
-      draw('tier');
+
+  async function retryOne(sectionKey, btn) {
+    const res = await act(btn, () => api('player/profile/retry', {
+      profileKey: p.terminal.persistence?.profileKey,
+      personId: p.personId,
+      name: p.name,
+      section: sectionKey,
+    }));
+    if (res?.profile) {
+      p = res.profile;
+      renderShell();
+      root = out.firstElementChild;
+      bindEvents();
+      draw();
+      toast(res.ok ? `Populated ${SECTION_FRIENDLY[sectionKey] || sectionKey}` : `${SECTION_FRIENDLY[sectionKey] || sectionKey} still timed out — try again`, !res.ok);
     }
-    const target=key==='DES'?root:[...root.querySelectorAll('[data-target],[data-part]')].find(n=>n.dataset.target===key || n.dataset.part===key)
-      || part(key.startsWith('peer-')?'NET':'TREND');
-    target.style.scrollMarginTop=(el('.pt-sticky').offsetHeight+6)+'px';
-    target.tabIndex=-1;
-    target.focus({preventScroll:true});
-    target.scrollIntoView({block:'start'});
-  };
+  }
+
+  function bindEvents() {
+    root.onchange = e => change(e.target);
+    root.onclick = async e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button.dataset.dismissNotice !== undefined) {
+        button.closest('.pt-notice')?.remove();
+        return;
+      }
+      if (button.dataset.action === 'update-profile') {
+        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: false });
+        return;
+      }
+      if (button.dataset.action === 'rebuild-profile') {
+        hooks.onRefresh?.(p.name, p.personId, { refresh: true, rebuild: true });
+        return;
+      }
+      if (button.dataset.action === 'retry-all-failed') {
+        const failed = Object.entries(p.terminal.sectionsStatus || {}).filter(([, v]) => v?.status && v.status !== 'ok').map(([k]) => k);
+        for (const key of failed) await retryOne(key, button);
+        return;
+      }
+      if (button.dataset.retrySection) {
+        await retryOne(button.dataset.retrySection, button);
+        return;
+      }
+      if (button.dataset.selectPeer) {
+        s.selectedPeer = s.selectedPeer === button.dataset.selectPeer ? '' : button.dataset.selectPeer;
+        draw('peer');
+        const card = part('NET').querySelector('.pt-peer-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      if (button.dataset.openPeer) {
+        const pid = /^\d+$/.test(button.dataset.openPeerId || '') ? Number(button.dataset.openPeerId) : null;
+        if (hooks.onOpenPlayer) hooks.onOpenPlayer(button.dataset.openPeer, pid);
+        else location.hash = `#vault/player/${encodeURIComponent(button.dataset.openPeer)}`;
+        return;
+      }
+      if (button.dataset.filterEntity) {
+        s.entity = button.dataset.filterEntity;
+        Object.assign(s, { period: 'All', tier: 'All', trigger: 'All', axis: 'All' });
+        draw('entity');
+        const wireSec = el('[data-part="WIRE"]');
+        if (wireSec) {
+          wireSec.style.scrollMarginTop = (el('.pt-sticky').offsetHeight + 6) + 'px';
+          wireSec.scrollIntoView({ block: 'start' });
+        }
+        return;
+      }
+      if (button.dataset.clearEntity !== undefined) {
+        s.entity = '';
+        draw('entity');
+        return;
+      }
+      if (button.dataset.choice) return change(button);
+      const key = button.dataset.jump;
+      if (!key) return;
+      if (/^W\d+$/.test(key)) {
+        Object.assign(s, { period: 'All', tier: 'All', trigger: 'All', axis: 'All', entity: '' });
+        draw('tier');
+      }
+      const target = key === 'DES' ? root : [...root.querySelectorAll('[data-target],[data-part]')].find(n => n.dataset.target === key || n.dataset.part === key)
+        || part(key.startsWith('peer-') ? 'NET' : 'TREND');
+      target.style.scrollMarginTop = (el('.pt-sticky').offsetHeight + 6) + 'px';
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    };
+  }
+
+  bindEvents();
   draw();
 }
