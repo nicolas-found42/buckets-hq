@@ -1,3 +1,4 @@
+import { profileStories, saveStory } from './lib/player-stories.mjs';
 import { balances } from './lib/usage.mjs';
 import { settings, saveSettings } from './lib/creation-settings.mjs';
 import { reviewDraft, reviewIssue, reviewCurrent } from './lib/review.mjs';
@@ -260,6 +261,8 @@ const routes = {
   'POST /api/player/research': b => researchSlot(b.personId,b.slot),
   'POST /api/player/evidence': b => savePlayerEvidence(b),
   'GET /api/player/profiles': () => ({ profiles: listSavedPlayerProfiles({ limit: 80 }) }),
+  'GET /api/player/profile/stories': (_,q) => profileStories(need(q.get('key'),'Saved profile')),
+  'POST /api/player/profile/stories': b => saveStory(need(b.profileKey,'Saved profile'),need(b.storyId,'Story')),
   'POST /api/player/profile/investigate': b => startResearch(need(b.profileKey,'Saved profile')),
   'GET /api/player/profile/investigate': (_, q) => researchStatus(need(q.get('key'),'Saved profile')),
   'POST /api/player/profile/retry': b => retryProfileSection({
@@ -327,7 +330,7 @@ const routes = {
     return mineVaultStories({ day: d, limit: Math.min(10, Math.max(2, Number(b.limit) || 6)), useBref: b.useBref !== false });
   },
   'POST /api/bref/fetch': async b => readBrefPage(need(b.url, 'Basketball-Reference URL'), { refresh: b.refresh === true }),
-  'POST /api/ideas': async ({ suggestion, ...b }) => {
+  'POST /api/ideas': async ({ suggestion, storyId, profileKey, ...b }) => {
     const idea = await addIdea(b);
     // The idea is saved either way. A stale suggestion only means its row is already gone.
     if (suggestion) try { settleIdeas({ ids: [suggestion], how: 'saved', day: today((await config()).timezone) }); } catch (e) { if (e.code !== 404) throw e; }

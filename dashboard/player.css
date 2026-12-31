@@ -281,3 +281,11 @@
 .pt .pt-aspect, .pt .pt-games { background:#f8faff; border:1px solid #becfe9; border-radius:3px; padding:0 7px; min-width:0 }
 .pt .pt-aspect { margin:4px 0 }
 .pt .pt-games { align-self:start }
+
+.pt [data-stories] .pt-body { padding:3px 10px }
+.pt .pt-pitch + details, .pt .pt-story-group + details { border-top:1px solid #dce5f3 }
+.pt .pt-pitch[open] { background:#f6f9ff; padding:1px 8px 8px }
+.pt .pt-pitch .pt-account { background:white; margin:5px 0 }
+.pt .pt-pitch [role=status] { display:block; margin-top:6px; color:#205d27 }
+.pt .pt-story-group > summary { font-weight:bold }
+.pt .pt-story-group .pt-pitch { margin-left:12px }

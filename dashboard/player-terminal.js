@@ -1,4 +1,4 @@
-import { act, api, esc, href, shortDay, toast } from './app.js';
+import { act, api, esc, href, shortDay, toast, reload } from './app.js';
 import { aggregate, best, distinct, finite, ledgerRows, ratio } from './player-stats.js';
 import { axes, lenses, periods, pulse, tiers, tone, triggers } from './player-pulse.js';
 import { categories, sections, evidenceStatus } from './player-slots.js';
@@ -633,7 +633,7 @@ function archive(p,index) {
     Pace v1 · minutes × team pace / 48. Missing team pace uses possession estimates from attempts, offensive rebounds and turnovers, then league pace. Shooting compares with the same regular season when available. Rates weight league shooting by attempts and PER by minutes.
     PPG ranks require 400 games or 10,000 points. All-time ranks and comparisons use the regular-season archive only.
     Overall similarity uses per-75 scoring, rebounds and assists, relative TS, WS/48, PER, age by minutes and age at peak minutes. Other views use the selected measures only. Each score is 100 divided by one plus the root mean square of scaled differences.</p>
-    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}${s.archiveLead?' · Catalog lead':''}</p>`:'').join('') || '<small>No indexed items in this category</small>'}</div>`).join('')}</div>
+    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}${s.ocr?' · Newspaper scan':s.archiveLead?' · Catalog lead':''}</p>`:'').join('') || '<small>No indexed items in this category</small>'}</div>`).join('')}</div>
     <details><summary>News, history and attention sources</summary>
     ${[...p.news.local,...p.news.web,...p.trends.videos,...p.trends.searches,...p.history.milestones].map(m=>`<p>${esc(join([m.date,m.source,m.market,m.traffic]))} ${link(m.url,m.title || m.term || m.text)}</p>`).join('')}
     ${p.trends.playerWikipedia ? esc(num(p.trends.playerWikipedia.views,0)+' Wikipedia views on '+p.trends.playerWikipedia.date) : ''}
@@ -641,6 +641,43 @@ function archive(p,index) {
     <details><summary>Scoring games and source checks</summary>
     ${[...p.regularHighs,...p.playoffHighs].map(g=>`<p>${esc(join([g.date,g.team,'vs '+g.opponent,g.pts+' PTS',g.reb+' REB',g.ast+' AST']))} ${link(g.brefUrl,'Box score')} ${g.brefUrl?`<button data-bref="${esc(g.brefUrl)}">Verify</button>`:''}</p>`).join('')}
     <div id="bref-out"></div></details>`;
+}
+
+const storyPath='player/profile/stories';
+function storyRow(card) {
+  const {id,kind,title,evidence,question,counter,saved,similar}=card;
+  return `<details class="pt-pitch">
+    <summary><b>${esc(kind)}</b> · ${esc(title)}${saved?' · Saved':similar?' · Similar idea found':''}</summary>
+    ${evidence.map(e=>`<div class="pt-account">
+      <small>${link(e.url,e.title)}${e.date?' · '+esc(e.date):''}</small>
+      ${e.claim && e.claim!==e.excerpt?`<b>${esc(e.claim)}</b>`:''}
+      <p>${card.ocr?'Unverified OCR · ':''}${esc(e.excerpt)}</p></div>`).join('')}
+    <p><b>Check</b> · ${esc(counter)}</p>
+    <p><b>Follow up</b> · ${esc(question)}</p>
+    ${!saved && similar?`<p class="pt-change">Similar work · ${esc(similar.title)} (${esc(similar.status)})</p>`:''}
+    <span role="status">${saved?'Saved to Ideas · '+esc(saved):`<button data-story="${esc(id)}" type="button">${card.ocr?'Save research lead':card.slot?'Save finding as idea':'Save as idea'}</button>`}</span>
+  </details>`;
+}
+
+async function showStories(panel,profileKey) {
+  if (!profileKey) return;
+  const cards=await act(null,()=>api(storyPath+'?'+new URLSearchParams({key:profileKey})));
+  if (!panel.isConnected) return;
+  panel.hidden=false;
+  if (!cards) {
+    panel.innerHTML='<button type="button" data-action="retry-stories">Retry story ideas</button>';
+    return;
+  }
+  const group=(label,rows)=>rows.length ? `<details class="pt-story-group"><summary>${esc(label)} (${rows.length})</summary>${rows.map(storyRow).join('')}</details>` : '';
+  const pitches=cards.filter(c=>!c.ocr && !c.slot);
+  const findings=cards.filter(c=>c.slot);
+  if (!pitches.length && findings.length) pitches.push(findings.shift());
+  panel.innerHTML=`<h3>Story ideas <small>Full career</small></h3><div class="pt-body">
+    ${pitches.map(storyRow).join('')}
+    ${group('Verified findings',findings)}
+    ${group('Newspaper scans',cards.filter(c=>c.ocr))}
+    ${cards.length?'':'Use Update profile to look for records and reporting.'}
+  </div>`;
 }
 
 export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
@@ -662,7 +699,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
     const t = p.terminal, regular = ledgerRows(t.stats.lines, 'Regular', 'Seasons');
     const game = p.regularHighs[0];
     const idea = ideaBtn(game ? p.name + ' · ' + game.pts + '-point high' : p.name + ' career spotlight',
-      [line(regular.career), game && join([game.date, game.team, 'vs ' + game.opponent, game.pts + ' PTS']), game?.brefUrl || p.bio.brefUrl || p.bio.wikipediaUrl].filter(Boolean).join('\n'), t.state === 'ACTIVE' ? 'spotlight' : 'retired');
+      [line(regular.career), game && join([game.date, game.team, 'vs ' + game.opponent, game.pts + ' PTS']), game?.brefUrl || p.bio.brefUrl || p.bio.wikipediaUrl].filter(Boolean).join('\n'), t.state === 'ACTIVE' ? 'spotlight' : 'retired', 'Save career summary');
     out.innerHTML = `<div class="pt">
       ${updateBanner(p)}
       ${identity(p, regular)}
@@ -670,6 +707,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
       <div class="pt-sticky"><div class="pt-top"><b>${esc(p.name)}</b><div data-lens></div><span data-confidence aria-live="polite"></span>${idea}</div>
       <div class="pt-kpi"></div>
       <div class="pt-nav">${modules.map(([key, title], i) => `<button data-jump="${key}" title="${esc(title)}">${String(i).padStart(2, '0')} ${key}</button>`).join('')}</div></div>
+      <section data-stories hidden></section>
       <div class="pt-pair">${section(1)}<div>${section(2)}${section(3)}</div></div>
       <div class="pt-pair pt-human">${section(4)}${section(5)}</div>
       ${section(6)}${section(7)}<div class="pt-pair">${section(8)}${section(9)}</div>${section(10)}${section(11)}
@@ -794,11 +832,24 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
   }
 
   function bindEvents() {
+    const profileKey=p.terminal.persistence?.profileKey;
+    showStories(el('[data-stories]'),profileKey);
     showResearch();
     root.onchange = e => change(e.target);
     root.onclick = async e => {
       const button = e.target.closest('button');
       if (!button) return;
+      if (button.dataset.action==='retry-stories') return showStories(el('[data-stories]'),profileKey);
+      if (button.dataset.story) {
+        const idea=await act(button,()=>api(storyPath,{profileKey,storyId:button.dataset.story}));
+        if (idea) {
+          const details=button.closest('details');
+          details.querySelector('summary').append(' · Saved');
+          button.replaceWith('Saved to Ideas · '+idea.status);
+          await act(null,reload);
+        }
+        return;
+      }
       if (button.dataset.dismissNotice !== undefined) {
         button.closest('.pt-notice')?.remove();
         return;
