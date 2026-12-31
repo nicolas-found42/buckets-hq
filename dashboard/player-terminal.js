@@ -1,4 +1,5 @@
 import { act, api, esc, href, shortDay, toast, reload } from './app.js';
+import { readingGuide } from './player-reader.js';
 import { aggregate, best, distinct, finite, ledgerRows, ratio } from './player-stats.js';
 import { axes, lenses, periods, pulse, tiers, tone, triggers } from './player-pulse.js';
 import { categories, sections, evidenceStatus } from './player-slots.js';
@@ -32,7 +33,7 @@ const heading = s => '<h4>'+esc(s)+'</h4>';
 const link = (url,title) => url ? `<a href="${href(url)}" target="_blank" rel="noopener">${esc(title)} ↗</a>` : esc(title);
 const jump = (key,label) => `<button data-jump="${esc(key)}" type="button">${esc(label)}</button>`;
 const fact = (label,value,detail='') => `<div class="pt-fact"><small>${esc(label)}</small><b>${esc(value ?? '—')}</b><small>${esc(detail)}</small></div>`;
-const section = i => `<section data-part="${modules[i][0]}"><h3><b>${String(i).padStart(2,'0')}</b> ${modules[i][1]} <small>${modules[i][0]}</small></h3><div class="pt-body"></div></section>`;
+const section = i => `<section data-part="${modules[i][0]}"><h3><b>${String(i).padStart(2,'0')}</b> ${modules[i][1]}</h3><div class="pt-body"></div></section>`;
 const span = row => row.yr===row.end ? season(row.yr) : (row.yr-1)+'–'+row.end;
 const line = r => r?.g ? `${num(r.g,0)} G · ${num(r.pts_pg)} PPG · ${num(r.trb_pg)} RPG · ${num(r.ast_pg)} APG` : 'No recorded games';
 const join = parts => parts.filter(x=>x!=null && x!=='').join(' · ');
@@ -66,10 +67,34 @@ function retryBanner(p, sectionKey) {
   </div>`;
 }
 
+const navNames=['Overview','Career','Tone','Craft','Actions','Interviews','Timeline','Stats','Reports','Trends','Peers','Sources'];
+const countLabel=(n,one,many=one+'s')=>n+' '+(n===1?one:many);
+
+function evidenceRow(item) {
+  const source=item.target ? jump(item.target,'Inspect season totals') : link(item.url,item.source || 'Open source');
+  return `<details class="pt-discovery"><summary><b>${esc(item.label)}</b> · ${esc(item.text)}</summary>
+    <div class="pt-account">${item.excerpt?`<p>${esc(item.excerpt)}</p>`:''}
+    ${item.date?esc(item.date)+' · ':''}${source}</div></details>`;
+}
+
+function latestChanges(t) {
+  const changes=t.changes || [];
+  if (!changes.length) return '';
+  const row=c=>c.excerpt ? evidenceRow(c) : `<p><b>${esc(c.label)}</b> · ${c.target?jump(c.target,c.text):link(c.url,c.text)}${c.date?' · '+esc(c.date):''}</p>`;
+  return `<details class="pt-changes"><summary>Changes from the last update (${changes.length})</summary>
+    ${changes.map(row).join('')}</details>`;
+}
+
 function updateBanner(p) {
   const u = p.terminal.updateSummary;
-  if (!u || u.mode === 'initial') return '';
-  if (u.upToDate) {
+  if (!u || u.mode === 'initial' || p.terminal.persistence?.fromCache) return '';
+  if (u.mode==='tone') {
+    const result=u.searchUnavailable?'Search unavailable. Saved reports are still here.':
+      u.newArticles || u.revisedArticles ? join([u.newArticles && countLabel(u.newArticles,'new report'),u.revisedArticles && countLabel(u.revisedArticles,'revised report')].filter(Boolean)):'No new reports found.';
+    return `<div class="pt-notice" role="status"><span><b>Tone search</b> · ${esc(result)}</span>
+      <button type="button" class="plain" data-dismiss-notice>Dismiss</button></div>`;
+  }
+  if (u.upToDate && !p.terminal.changes?.length) {
     return `<div class="pt-notice pt-notice-ok" role="status">
       <span><b>Already up to date.</b> No new games or news coverage were found since the last save.</span>
       <button type="button" class="plain" data-dismiss-notice>Dismiss</button>
@@ -81,7 +106,7 @@ function updateBanner(p) {
       u.revisedArticles > 0 ? `${u.revisedArticles} revised ${u.revisedArticles === 1 ? 'story' : 'stories'}` : null,
       u.newArticles > 0 ? `+${u.newArticles} new ${u.newArticles === 1 ? 'story' : 'stories'}` : null,
     ].filter(Boolean).join(', ') || 'checked latest records';
-    const updated = (u.sectionsUpdated || []).map(k => SECTION_FRIENDLY[k] || k).join(', ');
+    const updated = (u.sectionsUpdated || []).filter(k=>p.terminal.sectionsStatus?.[k]?.status==='ok').map(k => SECTION_FRIENDLY[k] || k).join(', ');
     const kept = (u.sectionsKept || []).length;
     return `<div class="pt-notice pt-notice-ok" role="status">
       <span><b>Profile updated</b> (${esc(changes)}).${updated ? ` Refreshed: ${esc(updated)}.` : ''}${kept ? ` Kept ${kept} unchanged ${kept === 1 ? 'section' : 'sections'}.` : ''}</span>
@@ -91,7 +116,7 @@ function updateBanner(p) {
   return '';
 }
 
-function identity(p,regular) {
+function identity(p) {
   const { bio:b, terminal:{ ref, stats, state, start, end, today, persistence, sectionsStatus } }=p;
   const meta=stats.bio || {};
   const birth=ref.born || b.birthDate, death=ref.died || b.died;
@@ -108,18 +133,40 @@ function identity(p,regular) {
   const savedLabel = persistence?.updatedAt
     ? `${persistence.fromCache ? 'Saved locally' : 'Saved'} · Updated ${shortDay(persistence.updatedAt)}`
     : 'Saved locally';
-  return `<div class="pt-id"><div><small>${esc(tag)} · NBA ${esc(p.personId ?? '—')} · ${esc(meta.bref_player_id || b.brefUrl?.split('/').pop()?.split('.')[0])}</small>
-    <h2>${esc(p.name)} <em data-state="${state}">${state}</em></h2><b>${esc(ref.tagline || b.description || line(regular.career))}</b>
-    <p>${esc(aliases.slice(0,5).join(' · '))}</p>
+  const guide=readingGuide(p);
+  const coverage=[countLabel(guide.verified,'verified finding'),countLabel(guide.reports,'report'),
+    guide.scans && countLabel(guide.scans,'newspaper scan')].filter(Boolean);
+  const seasons=stats.lines.filter(r=>r.scope==='Regular');
+  const years=distinct(seasons.map(s=>s.yr)).length;
+  const partial=p.career?.Regular?.games>seasons.reduce((n,r)=>n+r.g,0);
+  const primary=best(franchises,'g')?.tm;
+  const about=join([b.position || meta.primary_position,start+'–'+(state==='ACTIVE'?'Present':end),
+    years ? countLabel(years,partial?'recorded season':'season'):'',!partial && primary ? 'Most games with '+primary:'']);
+  return `<div class="pt-id"><div>
+    <h2>${esc(p.name)} <em data-state="${esc(state)}">${esc(state)}</em></h2>
+    <b>${esc(about)}</b>
+    <p class="pt-summary">${esc(guide.summary)}</p>
+    <details class="pt-personal"><summary>Player details</summary>
+      <div>${esc(vital)}</div><div>${esc(join([b.height || formatInches(meta.height_inches),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.shoots && b.shoots+' hand']))}</div>
+      <div>Entry · ${esc(ref.entry || b.draft || b.nbaDebut || stats.moves?.[0]?.description || 'League archive')}</div>
+      <div>${esc(join([team && 'Latest team '+team,numbers.map(n=>'#'+n).join(' ')]))}</div>
+      <div>${esc(aliases.slice(0,5).join(' · '))}</div>
+      <small>${esc(join([tag,p.personId && 'NBA '+p.personId,meta.bref_player_id || b.brefUrl?.split('/').pop()?.split('.')[0]]))}</small>
+    </details>
     <div class="pt-saved-bar">
       <span class="pt-saved-pill">${esc(savedLabel)}</span>
       <button type="button" data-action="update-profile" title="Check for new games or news and update only what changed">Update profile</button>
       <button type="button" class="plain" data-action="rebuild-profile" title="Search again and rewrite every section using saved and new research">Full rebuild</button>
-      ${failedSections.length ? `<button type="button" class="main" data-action="retry-all-failed">Retry ${failedSections.length} timed-out ${failedSections.length === 1 ? 'section' : 'sections'}</button>` : ''}
-    </div></div><div>
-    <div>${esc(vital)}</div><div>${esc(join([b.height || formatInches(meta.height_inches),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.position || meta.primary_position,b.shoots && b.shoots+' hand']))}</div>
-    <div>Entry · ${esc(ref.entry || b.draft || b.nbaDebut || stats.moves?.[0]?.description || 'League archive')}</div>
-    <div>${esc(join([start+'–'+(state==='ACTIVE'?'Present':end),distinct(stats.lines.map(s=>s.yr)).length+' seasons','Primary '+(best(franchises,'g')?.tm || '—'),'Latest '+(team || '—'),numbers.map(n=>'#'+n).join(' ')]))}</div></div></div>`;
+      ${guide.unfinished ? `<button type="button" class="main" data-action="retry-all-failed">Retry ${countLabel(guide.unfinished,'unfinished section')}</button>` : ''}
+    </div>
+  </div><div class="pt-findings">
+    <b>Worth a closer look</b> <small>Open a finding to see its evidence</small>
+    ${guide.highlights.map(evidenceRow).join('') || '<p>No checked highlights yet. Use Update profile to look for records and reporting.</p>'}
+    <small>${esc(join(coverage))}</small>
+    ${guide.unfinished?`<p role="status">Partial coverage · ${esc(failedSections.map(k=>SECTION_FRIENDLY[k] || k).join(', '))} unfinished.</p>`:''}
+    ${!guide.unfinished && p.terminal.pipeline?.mode==='local'?'<p>Local analysis · Some accounts still need source checks.</p>':''}
+    ${latestChanges(p.terminal)}
+  </div></div>`;
 }
 
 function awards(p) {
@@ -288,6 +335,7 @@ function cockpit(c, p, lens, refining) {
     : join([p.terminal.updateSummary?.focus, outcome, `${c.n} in ${lens}`, `${saved.length} saved`]);
   return `<div class="pt-line pt-refine"><span role="status">${esc(summary)}</span>
       <button type="button" data-action="refine-tone" title="Search all years for more coverage and keep every saved story" ${refining ? 'disabled' : ''}>${refining ? 'Refining…' : 'Refine'}</button></div>
+    ${added!=null?latestChanges(p.terminal):''}
     <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),c.delta == null ? '' : 'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${c.attention == null
       ? fact('Feed mentions',c.share == null ? '—' : num(c.monitored,0),'Shared news feed')
       : fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
@@ -702,11 +750,11 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
       [line(regular.career), game && join([game.date, game.team, 'vs ' + game.opponent, game.pts + ' PTS']), game?.brefUrl || p.bio.brefUrl || p.bio.wikipediaUrl].filter(Boolean).join('\n'), t.state === 'ACTIVE' ? 'spotlight' : 'retired', 'Save career summary');
     out.innerHTML = `<div class="pt">
       ${updateBanner(p)}
-      ${identity(p, regular)}
+      ${identity(p)}
       <div class="pt-investigation" data-investigation hidden></div>
       <div class="pt-sticky"><div class="pt-top"><b>${esc(p.name)}</b><div data-lens></div><span data-confidence aria-live="polite"></span>${idea}</div>
-      <div class="pt-kpi"></div>
-      <div class="pt-nav">${modules.map(([key, title], i) => `<button data-jump="${key}" title="${esc(title)}">${String(i).padStart(2, '0')} ${key}</button>`).join('')}</div></div>
+      <details class="pt-advanced"><summary>Career metrics and tone</summary><div class="pt-kpi"></div></details>
+      <nav class="pt-nav" aria-label="Player profile sections">${modules.map(([key, title], i) => `<button data-jump="${key}" title="${esc(title)}">${navNames[i]}</button>`).join('')}</nav></div>
       <section data-stories hidden></section>
       <div class="pt-pair">${section(1)}<div>${section(2)}${section(3)}</div></div>
       <div class="pt-pair pt-human">${section(4)}${section(5)}</div>
@@ -870,7 +918,9 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
           bindEvents();
           draw();
         } else part('TONE').innerHTML = cockpit(current, p, s.lens, false);
-        el('[data-action="refine-tone"]').focus({ preventScroll: true });
+        const refine=el('[data-action="refine-tone"]');
+        refine.focus({preventScroll:true});
+        refine.scrollIntoView({block:'center'});
         return;
       }
       if (button.dataset.action === 'update-profile') {
