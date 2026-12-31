@@ -50,6 +50,8 @@
 .pt .pt-band { grid-template-columns:30fr 38fr 32fr; gap:15px }
 .pt :is(.pt-axis,.pt-empty,.pt-entry,article,.pt-line) { border-bottom:1px solid #e2e7f0; padding:5px 0 }
 .pt .pt-line,.pt .pt-empty { justify-content:space-between }
+.pt .pt-refine { padding-top:0; margin-bottom:7px; color:#345580 }
+.pt .pt-refine span { flex:1; min-width:120px }
 .pt .pt-empty span { color:var(--soft); font-size:11px }
 .pt .pt-axis { grid-template-columns:1.5fr 1fr 33px; gap:8px; align-items:center }
 .pt :is(.pt-axis,.pt-band) small,.pt article>b { display:block }

@@ -23,9 +23,10 @@ export function tone(items) {
 
 export function pulse({ mentions, census, start, end, today }, lens) {
   const stop = Date.parse(today);
-  const from = Date.parse(start+'-01-01');
+  const debut = Date.parse(start+'-01-01');
+  const from = mentions.reduce((earliest, m) => Math.min(earliest, m.at), debut);
   const days = { '30D':30, '90D':90, '1Y':365, '5Y':1826 }[lens];
-  const lo = days ? stop-(days-1)*day : from;
+  const lo = days ? stop-(days-1)*day : lens === 'Career' ? debut : from;
   const hi = lens === 'Career' ? Math.min(stop,Date.parse(end+'-12-31')) : stop;
   const lifecycle = mentions.filter(m => m.at >= from && m.at <= stop);
   const items = lifecycle.filter(m => m.at >= lo && m.at <= hi);
