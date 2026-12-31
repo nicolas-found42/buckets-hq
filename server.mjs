@@ -12,7 +12,7 @@ import { p, config, listPosts, listIdeas, addIdea, updateIdea, deleteIdea, delet
 import {
   appendAnalyticsAccount, appendAnalyticsPost, appendPreference, appendSwipeFile, dbFile,
   getAnalyticsAccount, getAnalyticsPosts, getAnalyticsReach, getComments, getKv,
-  getLatestSnapshot, getRecentSnapshots, getSwipeFile,
+  getLatestSnapshot, getRecentSnapshots, getSwipeFile, listSavedPlayerProfiles,
 } from './lib/db.mjs';
 import { cleanTags } from './studio/editorial.mjs';
 import { renderPost, captionText, inside, versionOf, shaOf, sourceOf } from './lib/render.mjs';
@@ -44,7 +44,7 @@ import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './
 import { getPlayerProfile } from './lib/player-profile.mjs';
 import { researchSlot } from './lib/player-sources.mjs';
 import { savePlayerEvidence } from './lib/player-references.mjs';
-import { terminalProfile } from './lib/player-terminal.mjs';
+import { retryProfileSection, terminalProfile } from './lib/player-terminal.mjs';
 import { readBrefPage } from './lib/bref.mjs';
 import { cachedPitches, mineVaultStories } from './lib/alchemist.mjs';
 import { cachedGeneratedIdeas, generateIdeas, settleIdeas } from './lib/idea-engine.mjs';
@@ -258,10 +258,22 @@ const routes = {
   },
   'POST /api/player/research': b => researchSlot(b.personId,b.slot),
   'POST /api/player/evidence': b => savePlayerEvidence(b),
+  'GET /api/player/profiles': () => ({ profiles: listSavedPlayerProfiles({ limit: 80 }) }),
+  'POST /api/player/profile/retry': b => retryProfileSection({
+    profileKey: b.profileKey,
+    personId: b.personId,
+    name: b.name,
+    section: need(b.section, 'Section'),
+  }),
   'GET /api/player/profile': async (_, q) => {
     const id = q.get('id');
     const target = id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name');
-    if (q.get('terminal') === '1') return terminalProfile(target, { refresh: q.get('refresh') === '1' });
+    if (q.get('terminal') === '1') {
+      return terminalProfile(target, {
+        refresh: q.get('refresh') === '1',
+        rebuild: q.get('rebuild') === '1',
+      });
+    }
     return getPlayerProfile(target, { refresh: q.get('refresh') === '1', includeCollisions: true });
   },
   'GET /api/vault/compare': async (_, q) => comparePlayers(need(q.get('a'), 'First player'), need(q.get('b'), 'Second player')),
@@ -415,6 +427,31 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD' && !hosts.some(h => req.headers.origin === `http://${h}`)) throw fail(403, 'Wrong origin');
     const url = new URL(req.url, `http://${req.headers.host}`), key = `${req.method} ${url.pathname}`;
     if (key === 'PUT /api/upload') return json(200, await upload(req, url.searchParams.get('name')));
+    if (key === 'GET /api/player/profile/stream') {
+      const q = url.searchParams;
+      const id = q.get('id');
+      const target = id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name');
+      res.writeHead(200, {
+        'content-type': 'application/x-ndjson; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      const writeEvent = obj => {
+        if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(obj) + '\n');
+      };
+      try {
+        const profile = await terminalProfile(target, {
+          refresh: q.get('refresh') === '1',
+          rebuild: q.get('rebuild') === '1',
+          onProgress: ev => writeEvent({ type: 'progress', ...ev }),
+        });
+        writeEvent({ type: 'done', profile });
+      } catch (err) {
+        writeEvent({ type: 'error', error: err.message || 'Could not load player profile.' });
+      }
+      if (!res.writableEnded) res.end();
+      return;
+    }
     if (Object.hasOwn(routes, key)) return json(200, await routes[key](req.method === 'POST' ? await body(req) : {}, url.searchParams));
     if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(404, 'Not found');
     await serve(req, res, url.pathname === '/' ? 'dashboard/index.html' : decodeURIComponent(url.pathname.slice(1)));

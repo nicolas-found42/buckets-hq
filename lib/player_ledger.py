@@ -50,7 +50,8 @@ WITH stints AS (
  FROM annual WINDOW season AS (PARTITION BY yr)
 ), career AS (
  SELECT pid, max(player) player, min(yr) debut, max(yr) finale, sum(g) games,
-        sum(pts) points, sum(pts)/sum(g) ppg, sum(ws) wins,
+        sum(pts) points, sum(pts)/sum(g) ppg, sum(trb)/sum(g) rpg, sum(ast)/sum(g) apg,
+        sum(ws) wins,
         75*sum(pts)/nullif(sum(poss),0) scoring, 75*sum(trb)/nullif(sum(poss),0) boards,
         75*sum(ast)/nullif(sum(poss),0) creation, sum((ts-lg_ts)*mp)/nullif(sum(mp),0) efficiency,
         48*sum(ws)/nullif(sum(mp),0) rate, sum(per*mp)/nullif(sum(mp),0) rating,
@@ -64,24 +65,165 @@ WITH stints AS (
 """
 
 
+def _round(v, d=1):
+    return None if v is None else round(float(v), d)
+
+
+def _career_card(row):
+    return dict(
+        games=int(row['games']) if row.get('games') is not None else None,
+        points=int(row['points']) if row.get('points') is not None else None,
+        ppg=_round(row.get('ppg'), 1),
+        rpg=_round(row.get('rpg'), 1),
+        apg=_round(row.get('apg'), 1),
+        pts75=_round(row.get('raw_scoring'), 1),
+        trb75=_round(row.get('raw_boards'), 1),
+        ast75=_round(row.get('raw_creation'), 1),
+        rts=_round(row.get('raw_efficiency') * 100, 1) if row.get('raw_efficiency') is not None else None,
+        ws48=_round(row.get('raw_rate'), 3),
+        per=_round(row.get('raw_rating'), 1),
+        ws=_round(row.get('wins'), 1),
+        ageCenter=_round(row.get('raw_age_center'), 1),
+        peakAge=_round(row.get('raw_peak_age'), 0),
+        debut=row.get('debut'),
+        finale=row.get('finale'),
+    )
+
+
 def comparisons(con, pid):
     # Distances use basketball units and two points on the minute/age curve.
     scales = dict(scoring=8, boards=4, creation=3, efficiency=.05, rate=.08, rating=6, age_center=4, peak_age=5)
     distances = ', '.join(f'abs(c.{k}-p.{k})/{v} AS {k}' for k, v in scales.items())
     squared = '+'.join(f'{k}*{k}' for k in scales)
+    raw_cols = (
+        'c.games, c.points, c.ppg, c.rpg, c.apg, c.wins, '
+        'c.scoring AS raw_scoring, c.boards AS raw_boards, c.creation AS raw_creation, '
+        'c.efficiency AS raw_efficiency, c.rate AS raw_rate, c.rating AS raw_rating, '
+        'c.age_center AS raw_age_center, c.peak_age AS raw_peak_age'
+    )
     peers = rows(con, SEASONS + f"""
       , distances AS (
-        SELECT c.pid,c.player,c.debut,c.finale,{distances}
+        SELECT c.pid,c.player,c.debut,c.finale,{distances},{raw_cols}
         FROM career c JOIN career p ON c.pid <> p.pid
         WHERE p.pid=? AND c.games >= least(200,p.games)
       )
       SELECT *, round(100/(1+sqrt(({squared})/8)),1) similarity FROM distances
       WHERE similarity IS NOT NULL ORDER BY similarity DESC,pid LIMIT 5
     """, pid)
+    peer_ids = [int(peer['pid']) for peer in peers if peer.get('pid') is not None]
+    bio_map = {}
+    team_map = {}
+    honor_map = {}
+    h2h_map = {}
+    if peer_ids:
+        placeholders = ','.join(['?'] * len(peer_ids))
+        for r in con.execute(f"""
+            SELECT s.person_id, b.primary_position, b.height_inches, b.body_weight_lbs,
+                   b.colleges, b.is_hall_of_fame, b.bref_player_id
+            FROM raw.dim_bref_player b JOIN core.person_source_id s ON s.source_key=b.bref_player_id
+            WHERE s.source_system='basketball_reference' AND s.person_id IN ({placeholders})
+            ORDER BY s.match_confidence DESC
+        """, peer_ids).fetchall():
+            if r[0] not in bio_map:
+                bio_map[r[0]] = dict(
+                    position=r[1], heightInches=r[2], weightLbs=r[3],
+                    colleges=r[4], isHof=bool(r[5]), brefId=r[6],
+                )
+        for r in con.execute(f"""
+            SELECT person_id, source_team_abbrev, sum(g) g
+            FROM raw.fact_bref_player_season_totals
+            WHERE person_id IN ({placeholders}) AND league IN ('NBA','BAA') AND NOT is_playoffs
+              AND NOT regexp_matches(source_team_abbrev, '^([0-9]+TM|TOT)$')
+            GROUP BY 1, 2 ORDER BY 1, g DESC
+        """, peer_ids).fetchall():
+            team_map.setdefault(r[0], []).append(r[1])
+        for r in con.execute(f"""
+            SELECT person_id,
+                   countif(lower(honor) LIKE '%all-star%') AS all_stars,
+                   countif(lower(honor) = 'nba mvp' OR lower(honor) = 'mvp') AS mvps,
+                   countif(lower(honor) LIKE '%all-nba%') AS all_nba
+            FROM core.fact_player_honor
+            WHERE person_id IN ({placeholders}) AND (league IS NULL OR league='NBA')
+            GROUP BY 1
+        """, peer_ids).fetchall():
+            honor_map[r[0]] = dict(allStars=int(r[1] or 0), mvps=int(r[2] or 0), allNba=int(r[3] or 0))
+        for r in con.execute(f"""
+            SELECT b.person_id, count(*) games,
+                   countif(a.is_win) wins,
+                   avg(a.points) a_ppg, avg(b.points) b_ppg
+            FROM core.fact_player_game_stats a
+            JOIN core.fact_player_game_stats b ON a.game_id = b.game_id AND a.team_id <> b.team_id
+            WHERE a.person_id = ? AND b.person_id IN ({placeholders})
+              AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
+              AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
+            GROUP BY 1
+        """, [pid] + peer_ids).fetchall():
+            h2h_map[r[0]] = dict(
+                games=int(r[1]), wins=int(r[2]), losses=int(r[1]) - int(r[2]),
+                playerPpg=_round(r[3], 1), peerPpg=_round(r[4], 1),
+            )
     for peer in peers:
-        peer['shared'] = min(scales, key=peer.get)
-        peer['different'] = max(scales, key=peer.get)
+        ordered = sorted(scales, key=lambda k: peer[k] if peer.get(k) is not None else 999)
+        peer['shared'] = ordered[0]
+        peer['different'] = ordered[-1]
+        peer['sharedTop'] = ordered[:3]
+        peer['differentTop'] = list(reversed(ordered[-2:]))
+        peer['dims'] = {k: _round(peer.get(k), 2) for k in scales}
+        card = _career_card(peer)
+        card.update(bio_map.get(peer['pid'], {}))
+        card['teams'] = team_map.get(peer['pid'], [])[:6]
+        card.update(honor_map.get(peer['pid'], {'allStars': 0, 'mvps': 0, 'allNba': 0}))
+        peer['career'] = card
+        peer['h2h'] = h2h_map.get(peer['pid'])
+        for drop in ('games', 'points', 'ppg', 'rpg', 'apg', 'wins',
+                     'raw_scoring', 'raw_boards', 'raw_creation', 'raw_efficiency',
+                     'raw_rate', 'raw_rating', 'raw_age_center', 'raw_peak_age'):
+            peer.pop(drop, None)
     return peers
+
+
+def target_career_card(con, pid):
+    out = rows(con, SEASONS + """
+      SELECT pid, debut, finale, games, points, ppg, rpg, apg, wins,
+             scoring AS raw_scoring, boards AS raw_boards, creation AS raw_creation,
+             efficiency AS raw_efficiency, rate AS raw_rate, rating AS raw_rating,
+             age_center AS raw_age_center, peak_age AS raw_peak_age
+      FROM career WHERE pid=? LIMIT 1
+    """, pid)
+    return _career_card(out[0]) if out else None
+
+
+def frequent_connections(con, pid):
+    teammates = rows(con, """
+      SELECT b.person_id pid, max(dp.display_name) name, count(*) games,
+             min(g.season_start)+1 first_yr, max(g.season_start)+1 last_yr,
+             countif(g.season_type='Playoffs') playoff_games,
+             round(avg(b.points), 1) teammate_ppg
+      FROM core.fact_player_game_stats a
+      JOIN core.fact_player_game_stats b ON a.game_id=b.game_id AND a.team_id=b.team_id AND b.person_id<>a.person_id
+      JOIN core.dim_game g ON g.game_id=a.game_id
+      JOIN core.dim_person dp ON dp.person_id=b.person_id
+      WHERE a.person_id=? AND g.season_type IN ('Regular','Playoffs')
+        AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
+        AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
+      GROUP BY 1 ORDER BY games DESC, teammate_ppg DESC LIMIT 6
+    """, pid)
+    opponents = rows(con, """
+      SELECT b.person_id pid, max(dp.display_name) name, count(*) games,
+             countif(a.is_win) wins,
+             countif(g.season_type='Playoffs') playoff_games,
+             round(avg(a.points), 1) player_ppg, round(avg(b.points), 1) opp_ppg
+      FROM core.fact_player_game_stats a
+      JOIN core.fact_player_game_stats b ON a.game_id=b.game_id AND a.team_id<>b.team_id
+      JOIN core.dim_game g ON g.game_id=a.game_id
+      JOIN core.dim_person dp ON dp.person_id=b.person_id
+      WHERE a.person_id=? AND g.season_type IN ('Regular','Playoffs')
+        AND (a.participation_status='played' OR a.num_minutes>0 OR a.points>0)
+        AND (b.participation_status='played' OR b.num_minutes>0 OR b.points>0)
+      GROUP BY 1 HAVING avg(b.points) >= 14 OR countif(g.season_type='Playoffs') >= 4
+      ORDER BY playoff_games DESC, games DESC, opp_ppg DESC LIMIT 6
+    """, pid)
+    return teammates, opponents
 
 
 def player_ledger(con, real, params):
@@ -161,4 +303,6 @@ def player_ledger(con, real, params):
          JOIN core.dim_game USING(game_id) WHERE person_id=?) LIMIT 300
     """, pid)
     result['comps'] = comparisons(con, pid)
+    result['targetCareer'] = target_career_card(con, pid)
+    result['teammates'], result['opponents'] = frequent_connections(con, pid)
     return result
