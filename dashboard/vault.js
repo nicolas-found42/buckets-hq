@@ -1,8 +1,8 @@
 // Stats vault: local 1946-2026 NBA Warehouse + Basketball-Reference verifier + Jev Story Alchemist.
 import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.js';
 
-const ideaBtn = (title, body, pillar = 'talk') =>
-  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar }))}">Save as idea</button>`;
+const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea') =>
+  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar }))}">${esc(label)}</button>`;
 
 const wireIdeas = el => $$('[data-idea]', el).forEach(b => {
   b.onclick = async () => {
@@ -13,6 +13,23 @@ const wireIdeas = el => $$('[data-idea]', el).forEach(b => {
     }
   };
 });
+
+// Session-level client cache for the 22-category Records & Upsets bundle (invalidates on DB fingerprint change).
+let bundleCache = null;
+
+function showVaultLoading(target, reason, estimate) {
+  const started = Date.now();
+  target.innerHTML = `<div class="vault-loading" role="status" aria-live="polite">
+    <span><b>Querying local NBA Warehouse…</b> ${esc(reason)}${estimate ? ` <span class="quiet">(${esc(estimate)})</span>` : ''}</span>
+    <span class="vault-elapsed">0.0s</span>
+  </div>`;
+  const elapsedEl = $('.vault-elapsed', target);
+  const timer = setInterval(() => {
+    if (!elapsedEl?.isConnected) { clearInterval(timer); return; }
+    elapsedEl.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
+  }, 200);
+  return () => clearInterval(timer);
+}
 
 function renderDossier(d) {
   if (!d?.found) return '<p class="quiet">Player not found. Try a full name or well-known nickname (e.g. T-Mac, Pistol Pete, Dr. J).</p>';
@@ -95,39 +112,150 @@ function renderDossier(d) {
 function renderCompare(cmp) {
   if (!cmp?.found) return '<p class="quiet">Could not find both players in the NBA Warehouse. Try names or nicknames like "Pistol Pete" and "T-Mac".</p>';
   const { a, b } = cmp;
-  const h2h = Array.isArray(cmp.headToHead)
-    ? cmp.headToHead.find(x => x.seasonType === 'Regular') || cmp.headToHead[0]
-    : cmp.headToHead;
-  const h2hPpgA = h2h?.aAvg?.ppg ?? h2h?.aPpg, h2hPpgB = h2h?.bAvg?.ppg ?? h2h?.bPpg;
-  const h2hWinsA = h2h?.winsA ?? h2h?.aWins ?? 0, h2hWinsB = h2h?.winsB ?? h2h?.bWins ?? 0;
+  const pa = a.profile || {}, pb = b.profile || {};
+  const regA = pa.splits?.Regular || a.career?.Regular, regB = pb.splits?.Regular || b.career?.Regular;
+  const poA = pa.splits?.Playoffs || a.career?.Playoffs, poB = pb.splits?.Playoffs || b.career?.Playoffs;
+  const awA = pa.awards || {}, awB = pb.awards || {};
+  const shA = pa.shotProfile, shB = pb.shotProfile;
+  const h2hList = Array.isArray(cmp.headToHead) ? cmp.headToHead : (cmp.headToHead ? [cmp.headToHead] : []);
+  const regH2h = h2hList.find(x => x.seasonType === 'Regular') || h2hList[0];
+  const poH2h = h2hList.find(x => x.seasonType === 'Playoffs');
   const ta = a.regularHighs?.[0], tb = b.regularHighs?.[0];
-  const ra = a.career?.Regular, rb = b.career?.Regular;
-  const title = `${a.player.name} vs. ${b.player.name} — Who was more explosive?`;
-  const body = [
-    ta ? `${a.player.name}: career high ${ta.pts} PTS on ${ta.date} (${ta.team} vs ${ta.opponent}, ${ta.awayAbbr} ${ta.awayScore}-${ta.homeAbbr} ${ta.homeScore}). Career: ${ra?.ppg ?? '?'} PPG, ${a.allStars}x All-Star. ${ta.brefUrl || ''}` : '',
-    tb ? `${b.player.name}: career high ${tb.pts} PTS on ${tb.date} (${tb.team} vs ${tb.opponent}, ${tb.awayAbbr} ${tb.awayScore}-${tb.homeAbbr} ${tb.homeScore}). Career: ${rb?.ppg ?? '?'} PPG, ${b.allStars}x All-Star. ${tb.brefUrl || ''}` : '',
-    h2h?.games ? `Head-to-head (${h2h.games} games): ${a.player.name} ${h2hPpgA} PPG (${h2hWinsA} W) vs ${b.player.name} ${h2hPpgB} PPG (${h2hWinsB} W).` : '',
+  const poHighA = a.playoffHighs?.[0], poHighB = b.playoffHighs?.[0];
+
+  const pct = v => v != null ? `${v}%` : '–';
+  const splitsStr = s => s && (s.fgPct != null || s.fg3Pct != null || s.ftPct != null)
+    ? `${pct(s.fgPct)} / ${pct(s.fg3Pct)} / ${pct(s.ftPct)}` : '–';
+  const accoladesStr = (d, aw) => [
+    aw.mvps ? `${aw.mvps}× MVP` : (d.mvps ? `${d.mvps}× MVP` : ''),
+    d.allStars ? `${d.allStars}× All-Star` : '',
+    aw.allNba ? `${aw.allNba}× All-NBA${aw.allNbaFirst ? ` (${aw.allNbaFirst} 1st)` : ''}` : '',
+    aw.allDef ? `${aw.allDef}× All-Def` : '',
+    aw.dpoy ? `${aw.dpoy}× DPOY` : '',
+    aw.smoy ? `${aw.smoy}× 6MOY` : '',
+    aw.mip ? 'MIP' : '',
+    aw.clutchPoy ? `${aw.clutchPoy}× Clutch POY` : '',
+    aw.roy ? 'ROY' : '',
+  ].filter(Boolean).join(' · ') || '–';
+  const poDelta = (reg, po) => reg?.ppg != null && po?.ppg != null
+    ? `${po.ppg - reg.ppg >= 0 ? '+' : ''}${(po.ppg - reg.ppg).toFixed(1)} PPG` : '';
+  const peakStr = pk => pk ? `${pk.season}: ${pk.ppg} / ${pk.rpg} / ${pk.apg} (${pk.games} G${pk.tsPct != null ? `, ${pk.tsPct}% TS` : ''})` : '–';
+  const impactStr = im => im ? `${im.season}: ${im.netRating >= 0 ? '+' : ''}${im.netRating} Net (${im.offRating} Off / ${im.defRating} Def, ${im.usgPct}% USG)` : '–';
+  const shotStr = sh => sh ? `${sh.rate3p}% 3P rate · ${sh.rateRim}% rim · ${sh.avgDist} ft avg${sh.clutchFga >= 20 ? ` · Clutch ${sh.clutchFgPct}% (${sh.clutchFga} FGA)` : ''}` : 'Pre-tracking era';
+  const moneyStr = s => s?.totalUsd ? `$${(s.totalUsd / 1e6).toFixed(1)}M total (peak $${(s.peakUsd / 1e6).toFixed(1)}M)` : '–';
+
+  const debateTitle = `${a.player.name} vs. ${b.player.name} — Full career comparison`;
+  const debateBody = [
+    regA ? `${a.player.name} (${a.player.fromYear || '?'}–${a.player.toYear || '?'}): ${regA.ppg}/${regA.rpg}/${regA.apg} (${regA.games} G${regA.tsPct != null ? `, ${regA.tsPct}% TS` : ''}${regA.winPct != null ? `, ${regA.winPct}% W` : ''}). ${accoladesStr(a, awA)}.${pa.peakSeason ? ` Peak: ${peakStr(pa.peakSeason)}.` : ''}` : '',
+    regB ? `${b.player.name} (${b.player.fromYear || '?'}–${b.player.toYear || '?'}): ${regB.ppg}/${regB.rpg}/${regB.apg} (${regB.games} G${regB.tsPct != null ? `, ${regB.tsPct}% TS` : ''}${regB.winPct != null ? `, ${regB.winPct}% W` : ''}). ${accoladesStr(b, awB)}.${pb.peakSeason ? ` Peak: ${peakStr(pb.peakSeason)}.` : ''}` : '',
+    poA && poB ? `Playoffs: ${a.player.name} ${poA.ppg}/${poA.rpg}/${poA.apg} (${poA.games} G, ${poDelta(regA, poA)}) vs ${b.player.name} ${poB.ppg}/${poB.rpg}/${poB.apg} (${poB.games} G, ${poDelta(regB, poB)}).` : '',
+    regH2h?.games ? `Head-to-head (${regH2h.games} ${regH2h.seasonType.toLowerCase()}): ${a.player.name} ${regH2h.aAvg?.ppg} PPG (${regH2h.winsA} W) vs ${b.player.name} ${regH2h.bAvg?.ppg} PPG (${regH2h.winsB} W).` : '',
+    a.player.brefUrl || ta?.brefUrl || '',
+    b.player.brefUrl || tb?.brefUrl || '',
   ].filter(Boolean).join('\n\n');
 
-  const rows = [
-    ['Career span', `${a.player.fromYear || '?'}–${a.player.toYear || '?'}`, `${b.player.fromYear || '?'}–${b.player.toYear || '?'}`],
-    ['Regular-season high', ta ? `${ta.pts} PTS (${ta.date} vs ${ta.opponent})` : '–', tb ? `${tb.pts} PTS (${tb.date} vs ${tb.opponent})` : '–'],
-    ['Playoff career high', a.playoffHighs?.[0] ? `${a.playoffHighs[0].pts} PTS (${a.playoffHighs[0].date})` : '–', b.playoffHighs?.[0] ? `${b.playoffHighs[0].pts} PTS (${b.playoffHighs[0].date})` : '–'],
-    ['Career PPG / RPG / APG', ra ? `${ra.ppg} / ${ra.rpg} / ${ra.apg} (${ra.games} G)` : '–', rb ? `${rb.ppg} / ${rb.rpg} / ${rb.apg} (${rb.games} G)` : '–'],
-    ['All-Star selections', `${a.allStars}×`, `${b.allStars}×`],
-    ['Draft', a.draft ? `#${a.draft.pick ?? a.draft.overall} (${a.draft.year})` : '–', b.draft ? `#${b.draft.pick ?? b.draft.overall} (${b.draft.year})` : '–'],
-  ];
+  const poAngleBtn = poA && poB
+    ? ideaBtn(
+      `Playoff risers: ${a.player.name} vs ${b.player.name}`,
+      `${a.player.name}: ${regA?.ppg} reg → ${poA.ppg} PO PPG (${poDelta(regA, poA)} in ${poA.games} G${poA.tsPct != null ? `, ${poA.tsPct}% TS` : ''}).\n${b.player.name}: ${regB?.ppg} reg → ${poB.ppg} PO PPG (${poDelta(regB, poB)} in ${poB.games} G${poB.tsPct != null ? `, ${poB.tsPct}% TS` : ''}).`,
+      'talk',
+      'Save playoff angle',
+    ) : '';
+  const h2hAngleBtn = h2hList.length
+    ? ideaBtn(
+      `${a.player.name} vs ${b.player.name} head-to-head rivalry`,
+      h2hList.map(h => `${h.seasonType} (${h.games} G): ${a.player.name} ${h.winsA}-${h.winsB} (${h.aAvg?.ppg}/${h.aAvg?.rpg}/${h.aAvg?.apg}) vs ${b.player.name} (${h.bAvg?.ppg}/${h.bAvg?.rpg}/${h.bAvg?.apg}).`).join('\n'),
+      'talk',
+      'Save H2H angle',
+    ) : '';
+
+  const cmpRow = (label, va, vb, numA = null, numB = null) => {
+    const leadA = numA != null && numB != null && numA > numB;
+    const leadB = numA != null && numB != null && numB > numA;
+    return `<tr><th>${esc(label)}</th><td class="${leadA ? 'cmp-win' : ''}">${esc(va)}</td><td class="${leadB ? 'cmp-win' : ''}">${esc(vb)}</td></tr>`;
+  };
+
+  const rowsHtml = [
+    cmpRow('Career span', `${a.player.fromYear || '?'}–${a.player.toYear || '?'}`, `${b.player.fromYear || '?'}–${b.player.toYear || '?'}`),
+    cmpRow('Regular season G (W-L)',
+      regA ? `${regA.games} G${regA.wins != null ? ` (${regA.wins}-${regA.losses}, ${regA.winPct}%)` : ''}` : '–',
+      regB ? `${regB.games} G${regB.wins != null ? ` (${regB.wins}-${regB.losses}, ${regB.winPct}%)` : ''}` : '–',
+      regA?.winPct, regB?.winPct),
+    cmpRow('Regular PPG / RPG / APG',
+      regA ? `${regA.ppg} / ${regA.rpg} / ${regA.apg}` : '–',
+      regB ? `${regB.ppg} / ${regB.rpg} / ${regB.apg}` : '–',
+      regA?.ppg, regB?.ppg),
+    cmpRow('Defense & load (STL / BLK / TOV / MIN)',
+      regA?.spg != null ? `${regA.spg} / ${regA.bpg} / ${regA.tov} / ${regA.mpg}m` : '–',
+      regB?.spg != null ? `${regB.spg} / ${regB.bpg} / ${regB.tov} / ${regB.mpg}m` : '–'),
+    cmpRow('Shooting splits (FG / 3P / FT)', splitsStr(regA), splitsStr(regB)),
+    cmpRow('True Shooting (TS%)', pct(regA?.tsPct), pct(regB?.tsPct), regA?.tsPct, regB?.tsPct),
+    cmpRow('Career total points',
+      regA?.totalPts ? fmt(regA.totalPts) : '–',
+      regB?.totalPts ? fmt(regB.totalPts) : '–',
+      regA?.totalPts, regB?.totalPts),
+    cmpRow('Explosions (40+ / 50+ / Triple-Doubles)',
+      regA?.games40 != null ? `${regA.games40} / ${regA.games50} / ${regA.tripleDoubles}` : '–',
+      regB?.games40 != null ? `${regB.games40} / ${regB.games50} / ${regB.tripleDoubles}` : '–',
+      regA?.games40, regB?.games40),
+    cmpRow('Peak regular season', peakStr(pa.peakSeason), peakStr(pb.peakSeason), pa.peakSeason?.ppg, pb.peakSeason?.ppg),
+    cmpRow('Playoffs PPG / RPG / APG (vs Reg)',
+      poA ? `${poA.ppg} / ${poA.rpg} / ${poA.apg} (${poA.games} G · ${poDelta(regA, poA)})` : 'No playoff games',
+      poB ? `${poB.ppg} / ${poB.rpg} / ${poB.apg} (${poB.games} G · ${poDelta(regB, poB)})` : 'No playoff games',
+      poA?.ppg, poB?.ppg),
+    cmpRow('Playoffs TS% & W-L',
+      poA ? `${pct(poA.tsPct)}${poA.wins != null ? ` · ${poA.wins}-${poA.losses} (${poA.winPct}%)` : ''}` : '–',
+      poB ? `${pct(poB.tsPct)}${poB.wins != null ? ` · ${poB.wins}-${poB.losses} (${poB.winPct}%)` : ''}` : '–',
+      poA?.tsPct, poB?.tsPct),
+    cmpRow('Best playoff run (min 8 G)', peakStr(pa.peakPlayoffs), peakStr(pb.peakPlayoffs), pa.peakPlayoffs?.ppg, pb.peakPlayoffs?.ppg),
+    cmpRow('Regular-season career high', ta ? `${ta.pts} PTS (${ta.date} vs ${ta.opponent})` : '–', tb ? `${tb.pts} PTS (${tb.date} vs ${tb.opponent})` : '–', ta?.pts, tb?.pts),
+    cmpRow('Playoff career high', poHighA ? `${poHighA.pts} PTS (${poHighA.date})` : '–', poHighB ? `${poHighB.pts} PTS (${poHighB.date})` : '–', poHighA?.pts, poHighB?.pts),
+    cmpRow('Best estimated impact (1996+)', impactStr(pa.bestImpact), impactStr(pb.bestImpact), pa.bestImpact?.netRating, pb.bestImpact?.netRating),
+    cmpRow('Shot profile & clutch (1996+)', shotStr(shA), shotStr(shB)),
+    cmpRow('Accolades & awards', accoladesStr(a, awA), accoladesStr(b, awB)),
+    cmpRow('Draft pick', a.draft ? `#${a.draft.pick ?? a.draft.overall} (${a.draft.year}${a.draft.team ? `, ${a.draft.team}` : ''})` : 'Undrafted / N/A', b.draft ? `#${b.draft.pick ?? b.draft.overall} (${b.draft.year}${b.draft.team ? `, ${b.draft.team}` : ''})` : 'Undrafted / N/A'),
+    cmpRow('Listed career earnings', moneyStr(a.salaries), moneyStr(b.salaries), a.salaries?.totalUsd, b.salaries?.totalUsd),
+  ].join('');
+
+  const h2hCards = h2hList.length
+    ? `<div class="cmp-h2h-grid">${h2hList.map(h => `<div class="cmp-box">
+        <h3>${esc(h.seasonType)} head-to-head (${h.games} ${h.games === 1 ? 'meeting' : 'meetings'})</h3>
+        <p style="margin:0 0 4px"><b>${esc(a.player.name)}:</b> ${h.winsA}-${h.winsB} · ${h.aAvg?.ppg} / ${h.aAvg?.rpg} / ${h.aAvg?.apg}${h.aAvg?.fgPct != null ? ` · ${h.aAvg.fgPct}% FG` : ''}${h.aAvg?.fg3Pct != null ? ` · ${h.aAvg.fg3Pct}% 3P` : ''}</p>
+        <p style="margin:0"><b>${esc(b.player.name)}:</b> ${h.winsB}-${h.winsA} · ${h.bAvg?.ppg} / ${h.bAvg?.rpg} / ${h.bAvg?.apg}${h.bAvg?.fgPct != null ? ` · ${h.bAvg.fgPct}% FG` : ''}${h.bAvg?.fg3Pct != null ? ` · ${h.bAvg.fg3Pct}% 3P` : ''}</p>
+      </div>`).join('')}${(cmp.directMatchup || []).length ? `<div class="cmp-box">
+        <h3>Direct defender-vs-scorer tracking</h3>
+        ${cmp.directMatchup.map(m => `<p style="margin:0 0 4px"><b>${esc(m.defName)} guarding ${esc(m.offName)}:</b> ${m.fgm}-${m.fga} (${pct(m.fgPct)} FG), ${m.pts} PTS, ${m.tov} TOV in ${m.possessions} poss (${m.games} G)</p>`).join('')}
+      </div>` : ''}</div>`
+    : '<p class="quiet">Different eras — never played head-to-head in the NBA.</p>';
+
+  const meetingsHtml = cmp.topMeetings?.length
+    ? `<h3 style="margin-top:14px">Iconic head-to-head meetings</h3><div class="scroll" tabindex="0" role="region" aria-label="Iconic head-to-head meetings"><table>
+        <thead><tr><th>Date</th><th>Type</th><th>${esc(a.player.name)}</th><th>${esc(b.player.name)}</th><th>Winner</th><th></th></tr></thead>
+        <tbody>${cmp.topMeetings.map(m => `<tr>
+          <td style="white-space:nowrap">${esc(m.date)}</td>
+          <td class="small">${esc(m.seasonType)}</td>
+          <td class="${m.aWon ? 'cmp-win' : ''}">${m.aPts}p / ${m.aReb ?? 0}r / ${m.aAst ?? 0}a <span class="quiet small">(${m.aFgm ?? '?'}-${m.aFga ?? '?'})</span></td>
+          <td class="${!m.aWon ? 'cmp-win' : ''}">${m.bPts}p / ${m.bReb ?? 0}r / ${m.bAst ?? 0}a <span class="quiet small">(${m.bFgm ?? '?'}-${m.bFga ?? '?'})</span></td>
+          <td class="small">${esc(m.aWon ? `${m.teamA} (${a.player.name.split(' ').at(-1)})` : `${m.teamB} (${b.player.name.split(' ').at(-1)})`)}</td>
+          <td class="row">${m.brefUrl ? `<a href="${href(m.brefUrl)}" target="_blank" rel="noopener">BRef</a>` : ''}${ideaBtn(`${a.player.name} (${m.aPts}p) vs ${b.player.name} (${m.bPts}p) — ${m.date}`, `${m.date} (${m.seasonType}): ${a.player.name} dropped ${m.aPts}/${m.aReb ?? 0}/${m.aAst ?? 0} vs ${b.player.name}'s ${m.bPts}/${m.bReb ?? 0}/${m.bAst ?? 0}.\n${m.brefUrl || ''}`, 'history')}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '';
 
   return `<section class="vault-card">
-    <div class="head" style="margin:0 0 12px"><h2 style="margin:0">${esc(a.player.name)} vs. ${esc(b.player.name)}</h2>${ideaBtn(title, body, 'talk')}</div>
-    ${h2h?.games ? `<p><b>Head-to-head (${h2h.games} meetings):</b> ${esc(a.player.name)} ${h2hPpgA} PPG (${h2hWinsA} wins) · ${esc(b.player.name)} ${h2hPpgB} PPG (${h2hWinsB} wins)</p>` : '<p class="quiet">Different eras — never played head-to-head in the NBA.</p>'}
-    <div class="scroll" tabindex="0" role="region" aria-label="Player comparison"><table>
+    <div class="head" style="margin:0 0 10px"><h2 style="margin:0">${esc(a.player.name)} vs. ${esc(b.player.name)}</h2>
+      <div class="row">${ideaBtn(debateTitle, debateBody, 'talk', 'Save career debate')}${poAngleBtn}${h2hAngleBtn}</div>
+    </div>
+    ${h2hCards}
+    <div class="scroll" tabindex="0" role="region" aria-label="Full player comparison"><table>
       <thead><tr><th>Metric</th><th>${esc(a.player.name)}</th><th>${esc(b.player.name)}</th></tr></thead>
-      <tbody>${rows.map(([k, va, vb]) => `<tr><th>${esc(k)}</th><td>${esc(va)}</td><td>${esc(vb)}</td></tr>`).join('')}</tbody>
+      <tbody>${rowsHtml}</tbody>
     </table></div>
+    ${meetingsHtml}
     <p class="row small" style="margin-top:12px">
-      ${ta?.brefUrl ? `<a href="${href(ta.brefUrl)}" target="_blank" rel="noopener">${esc(a.player.name)} career-high BRef box score</a>` : ''}
-      ${tb?.brefUrl ? `<a href="${href(tb.brefUrl)}" target="_blank" rel="noopener">${esc(b.player.name)} career-high BRef box score</a>` : ''}
+      ${a.player.brefUrl ? `<a href="${href(a.player.brefUrl)}" target="_blank" rel="noopener">${esc(a.player.name)} BRef profile</a>` : ''}
+      ${b.player.brefUrl ? `<a href="${href(b.player.brefUrl)}" target="_blank" rel="noopener">${esc(b.player.name)} BRef profile</a>` : ''}
+      ${ta?.brefUrl ? `<a href="${href(ta.brefUrl)}" target="_blank" rel="noopener">${esc(a.player.name)} career-high box score</a>` : ''}
+      ${tb?.brefUrl ? `<a href="${href(tb.brefUrl)}" target="_blank" rel="noopener">${esc(b.player.name)} career-high box score</a>` : ''}
     </p>
   </section>`;
 }
@@ -228,10 +356,14 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
     const loadTab = async name => {
       if (name === 'player') {
         panel.innerHTML = `<form class="row" id="vp"><input type="search" name="name" value="${esc(prefill || '')}" placeholder="Player or nickname (e.g. T-Mac, Pistol Pete, Jokic)" required aria-label="Player name"><button class="main">Load profile</button></form><div id="vp-out" style="margin-top:16px"></div>`;
+        let seq = 0;
         const runLookup = async (playerName, btn) => {
-          const res = await act(btn, () => api(`player/profile?name=${encodeURIComponent(playerName)}`));
-          if (!res) return;
+          const mySeq = ++seq;
           const out = $('#vp-out', panel);
+          const stop = showVaultLoading(out, `Loading unified profile for ${playerName} (Warehouse + Wikipedia + news)`, 'usually 1–3s');
+          const res = await act(btn, () => api(`player/profile?name=${encodeURIComponent(playerName)}`));
+          stop();
+          if (mySeq !== seq || !res) return;
           out.innerHTML = renderDossier(res);
           wireIdeas(out); wireBrefButtons(out);
         };
@@ -241,16 +373,20 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
         };
         if (prefill) runLookup(prefill, null);
       } else if (name === 'compare') {
-        panel.innerHTML = `<form class="row" id="vc"><input name="a" placeholder="First player (e.g. Pistol Pete)" value="Pistol Pete" required aria-label="First player"><input name="b" placeholder="Second player (e.g. T-Mac)" value="T-Mac" required aria-label="Second player"><button class="main">Compare</button></form><div id="vc-out" style="margin-top:16px"></div>`;
+        panel.innerHTML = `<form class="row" id="vc"><input name="a" placeholder="First player (e.g. LeBron James)" value="LeBron James" required aria-label="First player"><input name="b" placeholder="Second player (e.g. Stephen Curry)" value="Stephen Curry" required aria-label="Second player"><button class="main">Compare</button></form><div id="vc-out" style="margin-top:16px"></div>`;
+        let seq = 0;
         const runCompare = async (a, b, btn) => {
-          const res = await act(btn, () => api(`vault/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`));
-          if (!res) return;
+          const mySeq = ++seq;
           const out = $('#vc-out', panel);
+          const stop = showVaultLoading(out, `Comparing ${a} vs ${b} across career, playoffs, shooting, shot profile & H2H`, 'usually 1–3s');
+          const res = await act(btn, () => api(`vault/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`));
+          stop();
+          if (mySeq !== seq || !res) return;
           out.innerHTML = renderCompare(res);
           wireIdeas(out);
         };
         $('#vc', panel).onsubmit = e => { e.preventDefault(); const f = formData(e.target); runCompare(f.a, f.b, $('button', e.target)); };
-        if (wh.available) runCompare('Pistol Pete', 'T-Mac', null);
+        if (wh.available) runCompare('LeBron James', 'Stephen Curry', null);
       } else if (name === 'game') {
         panel.innerHTML = `<form class="row" id="vg"><label>Date<input type="date" name="date" value="1977-02-25" required></label><label>Team (optional)<input name="team" placeholder="e.g. Jazz, ORL, NYK"></label><label>Player (optional)<input name="player" placeholder="e.g. Pete Maravich"></label><button class="main">Find box score</button></form>
           <form class="row" id="vb" style="margin-top:14px"><input type="url" name="url" placeholder="Or paste any Basketball-Reference URL (boxscores / players)" required aria-label="Basketball-Reference URL"><button>Scrape BRef page</button></form>
@@ -346,69 +482,209 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           if (data) show(data);
         };
       } else if (name === 'records') {
+        const RECORD_LABELS = {
+          top_scoring: 'Top scoring games',
+          upsets: 'Biggest betting upsets',
+          mvp_races: 'Closest MVP races',
+          salaries: 'Top salaries',
+        };
         const ARCH_LABELS = {
+          draft_steals: 'Draft steals (#30+)',
+          playoff_risers: 'Playoff risers',
+          triple_double_monsters: 'Monster triple-doubles',
+          five_by_five: '5×5 club',
           role_player_eruptions: 'Role-player 40+ nights',
           wrong_number_shame: 'Wrong Number (0-12+)',
           kryptonite_matchups: 'Kryptonite defenders',
-          combine_freaks: 'Combine freaks',
           long_buzzer_beaters: 'Long buzzer beaters',
           blown_leads: 'Blown 25+ leads',
+          ot_marathons: '3OT+ marathons',
+          combine_freaks: 'Combine freaks',
           fired_winning_coaches: 'Replaced .500+ coaches',
           boomerang_stints: 'Boomerang stints',
+          suitcase_journeymen: 'Suitcase journeymen',
+          franchise_lifers: 'Franchise lifers',
           crowded_jerseys: 'Crowded jerseys',
           ghost_arenas: 'Ghost arenas',
           bargain_stars: 'Toll Free bargains',
         };
+        const ALL_COUNT = Object.keys(RECORD_LABELS).length + Object.keys(ARCH_LABELS).length;
         panel.innerHTML = `<div class="chips" id="rk">
-          <button type="button" data-rk="top_scoring" aria-pressed="true">Top scoring games</button>
-          <button type="button" data-rk="upsets" aria-pressed="false">Biggest betting upsets</button>
-          <button type="button" data-rk="mvp_races" aria-pressed="false">Closest MVP races</button>
-          <button type="button" data-rk="salaries" aria-pressed="false">Top salaries</button>
+          ${Object.entries(RECORD_LABELS).map(([k, l], i) => `<button type="button" data-rk="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}
           ${Object.entries(ARCH_LABELS).map(([k, l]) => `<button type="button" data-arch="${k}" aria-pressed="false">${l}</button>`).join('')}
-        </div><div id="vr-out"></div>`;
-        const loadArch = async kind => {
-          $$('[data-rk],[data-arch]', panel).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arch === kind)));
-          const r = await api(`vault/archetypes?kind=${encodeURIComponent(kind)}&limit=15`).catch(() => ({ rows: [] }));
-          const out = $('#vr-out', panel);
-          if (!r.rows?.length) { out.innerHTML = '<p class="quiet">No archetype records available.</p>'; return; }
-          const formatRow = x => {
-            if (kind === 'role_player_eruptions') return [x.date, `${x.player} (${x.careerPpg} PPG)`, `${x.pts} PTS (${x.fgm}-${x.fga})`, `${x.team} vs ${x.opponent}`, `${x.player}'s ${x.pts}-point eruption as a ${x.careerPpg} PPG role player`, 'retired'];
-            if (kind === 'wrong_number_shame') return [x.date, x.player, `${x.fgm}-${x.fga} FG (${x.pts} PTS)`, `${x.team} vs ${x.opponent} (${x.min}m)`, `${x.player} went ${x.fgm}-${x.fga} FG in ${x.min} min (${x.date})`, 'meme'];
-            if (kind === 'kryptonite_matchups') return [x.seasonId, `${x.defender} on ${x.scorer}`, `${x.fgm}-${x.fga} (${(x.fgPct * 100).toFixed(1)}%)`, `${x.possessions} poss · ${x.tov} TOV`, `${x.defender} held ${x.scorer} to ${x.fgm}-${x.fga} (${(x.fgPct * 100).toFixed(1)}%)`, 'talk'];
-            if (kind === 'combine_freaks') return [x.season, x.player, `+${x.plusWingspanIn}" WS`, `${x.height} / ${x.wingspan} · ${x.careerPpg} PPG (${x.careerGames} G)`, `${x.player}'s +${x.plusWingspanIn}" wingspan combine anomaly`, 'talk'];
-            if (kind === 'long_buzzer_beaters') return [x.date, x.player, `${x.distanceFeet} ft (Q${x.period})`, `${x.team} vs ${x.opponent} (${x.secondsLeft}s left)`, `${x.player}'s ${x.distanceFeet}-foot buzzer beater (${x.date})`, 'story'];
-            if (kind === 'blown_leads') return [x.date, `${x.loser} lost`, `-${x.biggestLead} lead`, `${x.winner} won ${x.winnerPts}-${x.loserPts}`, `The night the ${x.loser} blew a ${x.biggestLead}-point lead (${x.date})`, 'story'];
-            if (kind === 'fired_winning_coaches') return [x.season, x.coach, `${x.wins}-${x.losses}`, `${x.team}${x.replacedBy ? ` → ${x.replacedBy}` : ` (${x.coachesInSeason} coaches)`}`, `${x.coach} went ${x.wins}-${x.losses} and still got replaced (${x.season})`, 'story'];
-            if (kind === 'boomerang_stints') return [`${x.firstDate?.slice(0, 4)}–${x.lastDate?.slice(0, 4)}`, x.player, `${x.stints} stints`, `${x.team} (${x.games} G)`, `${x.player} played ${x.stints} separate stints for the ${x.team}`, 'story'];
-            if (kind === 'crowded_jerseys') return [`${x.fromSeason}–${x.toSeason}`, `${x.team} #${x.jersey}`, `${x.players} players`, 'Franchise jersey history', `${x.players} different ${x.team} players wore #${x.jersey}`, 'style'];
-            if (kind === 'ghost_arenas') return [x.lastDate, x.arena, `${x.games} G`, [x.city, x.state].filter(Boolean).join(', '), `${x.arena}: only ${x.games} NBA ${x.games === 1 ? 'game' : 'games'} ever`, 'city'];
-            return [x.season, x.player, `$${(x.salaryUsd / 1e6).toFixed(2)}M`, `${x.ppg} PPG (${x.games} G) · ${x.team}`, `${x.player} averaged ${x.ppg} PPG on a $${(x.salaryUsd / 1e6).toFixed(2)}M deal`, 'talk'];
+        </div>
+        <div class="vault-status quiet" id="vr-status"></div>
+        <div id="vr-out"></div>`;
+
+        const formatArchRow = (kind, x) => {
+          if (kind === 'draft_steals') return [String(x.draftYear), `${x.player} (#${x.pick})`, `${x.allStars}× AS${x.mvps ? ` · ${x.mvps}× MVP` : ''}`, `${x.careerPpg} PPG (${x.careerGames} G)${x.team ? ` · ${x.team}` : ''}`, `Drafted #${x.pick} in ${x.draftYear}: ${x.player} (${x.allStars}× All-Star${x.mvps ? `, ${x.mvps}× MVP` : ''})`, 'talk'];
+          if (kind === 'playoff_risers') return [`${x.fromYear || '?'}–${x.toYear || 'now'}`, x.player, `+${x.diff} PPG`, `${x.regPpg} reg → ${x.poPpg} playoffs (${x.poGames} PO G)`, `${x.player} jumped +${x.diff} PPG in the playoffs (${x.regPpg} → ${x.poPpg})`, 'talk'];
+          if (kind === 'triple_double_monsters') return [x.date, x.player, `${x.pts}/${x.reb}/${x.ast}`, `${x.team} vs ${x.opponent} (${x.seasonType})`, `${x.player}'s ${x.pts}/${x.reb}/${x.ast} triple-double (${x.date})`, 'history'];
+          if (kind === 'five_by_five') return [x.date, x.player, `${x.pts}p/${x.reb}r/${x.ast}a/${x.stl}s/${x.blk}b`, `${x.team} vs ${x.opponent}`, `${x.player}'s 5×5 game: ${x.pts}p/${x.reb}r/${x.ast}a/${x.stl}s/${x.blk}b (${x.date})`, 'history'];
+          if (kind === 'suitcase_journeymen') return [`${x.fromSeason}–${x.toSeason}`, x.player, `${x.teams} franchises`, `${x.games} regular-season games`, `${x.player} played for ${x.teams} different NBA franchises`, 'retired'];
+          if (kind === 'ot_marathons') return [x.date, `${x.awayTeam} at ${x.homeTeam}`, `${x.overtimes}OT`, `${x.awayScore}-${x.homeScore} (${x.seasonType})`, `${x.overtimes}OT marathon: ${x.awayTeam} ${x.awayScore} at ${x.homeTeam} ${x.homeScore} (${x.date})`, 'history'];
+          if (kind === 'franchise_lifers') return [`${x.fromSeason}–${x.toSeason}`, x.player, `${x.games} G (1 team)`, `${x.team} · ${x.ppg} PPG`, `${x.player}: ${x.games} games, all with the ${x.team}`, 'retired'];
+          if (kind === 'role_player_eruptions') return [x.date, `${x.player} (${x.careerPpg} PPG)`, `${x.pts} PTS (${x.fgm}-${x.fga})`, `${x.team} vs ${x.opponent}`, `${x.player}'s ${x.pts}-point eruption as a ${x.careerPpg} PPG role player`, 'retired'];
+          if (kind === 'wrong_number_shame') return [x.date, x.player, `${x.fgm}-${x.fga} FG (${x.pts} PTS)`, `${x.team} vs ${x.opponent} (${x.min}m)`, `${x.player} went ${x.fgm}-${x.fga} FG in ${x.min} min (${x.date})`, 'meme'];
+          if (kind === 'kryptonite_matchups') return [x.seasonId, `${x.defender} on ${x.scorer}`, `${x.fgm}-${x.fga} (${(x.fgPct * 100).toFixed(1)}%)`, `${x.possessions} poss · ${x.tov} TOV`, `${x.defender} held ${x.scorer} to ${x.fgm}-${x.fga} (${(x.fgPct * 100).toFixed(1)}%)`, 'talk'];
+          if (kind === 'combine_freaks') return [x.season, x.player, `+${x.plusWingspanIn}" WS`, `${x.height} / ${x.wingspan} · ${x.careerPpg} PPG (${x.careerGames} G)`, `${x.player}'s +${x.plusWingspanIn}" wingspan combine anomaly`, 'talk'];
+          if (kind === 'long_buzzer_beaters') return [x.date, x.player, `${x.distanceFeet} ft (Q${x.period})`, `${x.team} vs ${x.opponent} (${x.secondsLeft}s left)`, `${x.player}'s ${x.distanceFeet}-foot buzzer beater (${x.date})`, 'story'];
+          if (kind === 'blown_leads') return [x.date, `${x.loser} lost`, `-${x.biggestLead} lead`, `${x.winner} won ${x.winnerPts}-${x.loserPts}`, `The night the ${x.loser} blew a ${x.biggestLead}-point lead (${x.date})`, 'story'];
+          if (kind === 'fired_winning_coaches') return [x.season, x.coach, `${x.wins}-${x.losses}`, `${x.team}${x.replacedBy ? ` → ${x.replacedBy}` : ` (${x.coachesInSeason} coaches)`}`, `${x.coach} went ${x.wins}-${x.losses} and still got replaced (${x.season})`, 'story'];
+          if (kind === 'boomerang_stints') return [`${x.firstDate?.slice(0, 4)}–${x.lastDate?.slice(0, 4)}`, x.player, `${x.stints} stints`, `${x.team} (${x.games} G)`, `${x.player} played ${x.stints} separate stints for the ${x.team}`, 'story'];
+          if (kind === 'crowded_jerseys') return [`${x.fromSeason}–${x.toSeason}`, `${x.team} #${x.jersey}`, `${x.players} players`, 'Franchise jersey history', `${x.players} different ${x.team} players wore #${x.jersey}`, 'style'];
+          if (kind === 'ghost_arenas') return [x.lastDate, x.arena, `${x.games} G`, [x.city, x.state].filter(Boolean).join(', '), `${x.arena}: only ${x.games} NBA ${x.games === 1 ? 'game' : 'games'} ever`, 'city'];
+          return [x.season, x.player, `$${(x.salaryUsd / 1e6).toFixed(2)}M`, `${x.ppg} PPG (${x.games} G) · ${x.team}`, `${x.player} averaged ${x.ppg} PPG on a $${(x.salaryUsd / 1e6).toFixed(2)}M deal`, 'talk'];
+        };
+
+        const categoryIdeaAngles = (isArch, kind, label, rows) => {
+          if (!rows?.length) return [];
+          const top5 = rows.slice(0, 5);
+          const lineFor = x => {
+            if (!isArch) {
+              if (kind === 'top_scoring') return `${x.player}: ${x.pts} PTS (${x.date}, ${x.matchup})`;
+              if (kind === 'upsets') return `${x.winner} over ${x.loser} (${x.score}, ${x.underdogDecimal}× odds, ${x.date})`;
+              if (kind === 'mvp_races') return `${x.season}: ${x.winner} (${x.winnerPts}) over ${x.runnerUp} (${x.runnerUpPts}) by ${x.margin}`;
+              return `${x.season} ${x.player} (${x.team}): $${Number(x.salary).toLocaleString()}`;
+            }
+            const [when, subj, hook, ctx] = formatArchRow(kind, x);
+            return `${subj} — ${hook} (${when}, ${ctx})`;
           };
-          out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="${esc(ARCH_LABELS[kind])}"><table><thead><tr><th>When</th><th>Subject</th><th>Hook</th><th>Context</th><th></th></tr></thead><tbody>${r.rows.map(x => {
-            const [when, subj, hook, ctx, title, pillar] = formatRow(x);
+          const listBody = top5.map((x, i) => `${i + 1}. ${lineFor(x)}`).join('\n');
+          const angles = [
+            {
+              tag: 'Carousel ranking',
+              title: `Top ${top5.length} ${label} in NBA history`,
+              body: `Category: ${label}\n\n${listBody}`,
+              pillar: kind === 'wrong_number_shame' ? 'meme' : 'talk',
+            },
+          ];
+          if (rows.length >= 2) {
+            angles.push({
+              tag: 'Head-to-head debate',
+              title: `${label}: #1 vs #2 — which one is crazier?`,
+              body: `Compare the top two in ${label}:\n• #1: ${lineFor(rows[0])}\n• #2: ${lineFor(rows[1])}`,
+              pillar: 'talk',
+            });
+          }
+          if (rows.length >= 4) {
+            const pick = rows[Math.min(rows.length - 1, 3)];
+            angles.push({
+              tag: 'Deep-cut spotlight',
+              title: `Forgotten NBA trivia (${label}): ${lineFor(pick).slice(0, 72)}`,
+              body: `Deep cut from ${label}:\n${lineFor(pick)}${pick.brefUrl ? `\n${pick.brefUrl}` : ''}`,
+              pillar: 'history',
+            });
+          }
+          return angles;
+        };
+
+        const renderCategoryIdeas = (isArch, kind, label, rows) => {
+          const angles = categoryIdeaAngles(isArch, kind, label, rows);
+          if (!angles.length) return '';
+          return `<div class="vault-ideas"><h3>Post ideas from "${esc(label)}"</h3><ul>${angles.map(a =>
+            `<li><span><span class="badge">${esc(a.tag)}</span> <b>${esc(a.title)}</b></span>${ideaBtn(a.title, a.body, a.pillar)}</li>`).join('')}</ul></div>`;
+        };
+
+        const renderRecordTable = (kind, rows) => {
+          const out = $('#vr-out', panel);
+          if (!rows?.length) { out.innerHTML = '<p class="quiet">No records available.</p>'; return; }
+          const ideasHtml = renderCategoryIdeas(false, kind, RECORD_LABELS[kind], rows);
+          if (kind === 'top_scoring') {
+            out.innerHTML = `${ideasHtml}<div class="scroll" tabindex="0" role="region" aria-label="Top scoring games"><table><thead><tr><th>Date</th><th>Player</th><th class="r">PTS</th><th>Matchup</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.date)}</td><td><b>${esc(x.player)}</b></td><td class="r"><b>${x.pts}</b></td><td>${esc(x.matchup)}</td><td>${ideaBtn(`${x.player}'s ${x.pts}-point game (${x.date})`, `${x.date}: ${x.player} scored ${x.pts} PTS, ${x.reb} REB, ${x.ast} AST in ${x.matchup}.\n${x.brefUrl || ''}`, 'history')}</td></tr>`).join('')}</tbody></table></div>`;
+          } else if (kind === 'upsets') {
+            out.innerHTML = `${ideasHtml}<div class="scroll" tabindex="0" role="region" aria-label="Biggest betting upsets"><table><thead><tr><th>Date</th><th>Upset</th><th class="r">Odds</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.date)}</td><td><b>${esc(x.winner)}</b> over ${esc(x.loser)} (${esc(x.score)})</td><td class="r">${x.underdogDecimal}×</td><td>${ideaBtn(`${x.winner} stun ${x.loser} as ${x.underdogDecimal}x underdogs`, `${x.date} (${x.season}): ${x.winner} beat ${x.loser} ${x.score} at ${x.underdogDecimal}x decimal odds.\n${x.brefUrl || ''}`, 'story')}</td></tr>`).join('')}</tbody></table></div>`;
+          } else if (kind === 'mvp_races') {
+            out.innerHTML = `${ideasHtml}<div class="scroll" tabindex="0" role="region" aria-label="Closest MVP races"><table><thead><tr><th>Season</th><th>Winner</th><th>Runner-up</th><th class="r">Margin</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.season)}</td><td><b>${esc(x.winner)}</b> (${esc(x.winnerPts)})</td><td>${esc(x.runnerUp)} (${esc(x.runnerUpPts)})</td><td class="r">${esc(x.margin)}</td><td>${ideaBtn(`${x.season} MVP debate: ${x.winner} vs ${x.runnerUp}`, `${x.season} NBA MVP vote: ${x.winner} (${x.winnerPts}) edged ${x.runnerUp} (${x.runnerUpPts}) by ${x.margin}.`, 'talk')}</td></tr>`).join('')}</tbody></table></div>`;
+          } else {
+            out.innerHTML = `${ideasHtml}<div class="scroll" tabindex="0" role="region" aria-label="Top salaries"><table><thead><tr><th>Season</th><th>Player</th><th>Team</th><th class="r">Salary</th><th></th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.season)}</td><td><b>${esc(x.player)}</b></td><td>${esc(x.team)}</td><td class="r">$${Number(x.salary).toLocaleString()}</td><td>${ideaBtn(`${x.player}'s $${(x.salary / 1e6).toFixed(1)}M season (${x.season})`, `${x.season}: ${x.player} (${x.team}) earned $${Number(x.salary).toLocaleString()}.`, 'talk')}</td></tr>`).join('')}</tbody></table></div>`;
+          }
+          wireIdeas(out);
+        };
+
+        const renderArchTable = (kind, rows) => {
+          const out = $('#vr-out', panel);
+          if (!rows?.length) { out.innerHTML = '<p class="quiet">No archetype records available.</p>'; return; }
+          const ideasHtml = renderCategoryIdeas(true, kind, ARCH_LABELS[kind], rows);
+          out.innerHTML = `${ideasHtml}<div class="scroll" tabindex="0" role="region" aria-label="${esc(ARCH_LABELS[kind])}"><table><thead><tr><th>When</th><th>Subject</th><th>Hook</th><th>Context</th><th></th></tr></thead><tbody>${rows.map(x => {
+            const [when, subj, hook, ctx, title, pillar] = formatArchRow(kind, x);
             return `<tr><td style="white-space:nowrap">${esc(when)}</td><td><b>${esc(subj)}</b></td><td><b>${esc(hook)}</b></td><td class="small">${esc(ctx)}</td><td>${ideaBtn(title, `${title}\n${ctx}${x.brefUrl ? '\n' + x.brefUrl : ''}`, pillar)}</td></tr>`;
           }).join('')}</tbody></table></div>`;
           wireIdeas(out);
         };
-        const loadKind = async kind => {
-          $$('[data-rk],[data-arch]', panel).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rk === kind)));
-          const r = await api(`vault/records?kind=${kind}&limit=15`).catch(() => ({ rows: [] }));
-          const out = $('#vr-out', panel);
-          if (!r.rows?.length) { out.innerHTML = '<p class="quiet">No records available.</p>'; return; }
-          if (kind === 'top_scoring') {
-            out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="Top scoring games"><table><thead><tr><th>Date</th><th>Player</th><th class="r">PTS</th><th>Matchup</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.date)}</td><td><b>${esc(x.player)}</b></td><td class="r"><b>${x.pts}</b></td><td>${esc(x.matchup)}</td><td>${ideaBtn(`${x.player}'s ${x.pts}-point game (${x.date})`, `${x.date}: ${x.player} scored ${x.pts} PTS, ${x.reb} REB, ${x.ast} AST in ${x.matchup}.\n${x.brefUrl || ''}`, 'history')}</td></tr>`).join('')}</tbody></table></div>`;
-          } else if (kind === 'upsets') {
-            out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="Biggest betting upsets"><table><thead><tr><th>Date</th><th>Upset</th><th class="r">Odds</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.date)}</td><td><b>${esc(x.winner)}</b> over ${esc(x.loser)} (${esc(x.score)})</td><td class="r">${x.underdogDecimal}×</td><td>${ideaBtn(`${x.winner} stun ${x.loser} as ${x.underdogDecimal}x underdogs`, `${x.date} (${x.season}): ${x.winner} beat ${x.loser} ${x.score} at ${x.underdogDecimal}x decimal odds.\n${x.brefUrl || ''}`, 'story')}</td></tr>`).join('')}</tbody></table></div>`;
-          } else if (kind === 'mvp_races') {
-            out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="Closest MVP races"><table><thead><tr><th>Season</th><th>Winner</th><th>Runner-up</th><th class="r">Margin</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.season)}</td><td><b>${esc(x.winner)}</b> (${esc(x.winnerPts)})</td><td>${esc(x.runnerUp)} (${esc(x.runnerUpPts)})</td><td class="r">${esc(x.margin)}</td><td>${ideaBtn(`${x.season} MVP debate: ${x.winner} vs ${x.runnerUp}`, `${x.season} NBA MVP vote: ${x.winner} (${x.winnerPts}) edged ${x.runnerUp} (${x.runnerUpPts}) by ${x.margin}.`, 'talk')}</td></tr>`).join('')}</tbody></table></div>`;
-          } else {
-            out.innerHTML = `<div class="scroll" tabindex="0" role="region" aria-label="Top salaries"><table><thead><tr><th>Season</th><th>Player</th><th>Team</th><th class="r">Salary</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.season)}</td><td><b>${esc(x.player)}</b></td><td>${esc(x.team)}</td><td class="r">$${Number(x.salary).toLocaleString()}</td><td>${ideaBtn(`${x.player}'s $${(x.salary / 1e6).toFixed(1)}M season (${x.season})`, `${x.season}: ${x.player} (${x.team}) earned $${Number(x.salary).toLocaleString()}.`, 'talk')}</td></tr>`).join('')}</tbody></table></div>`;
-          }
-          wireIdeas(out);
+
+        let activeMode = { isArch: false, kind: 'top_scoring' };
+        let reqSeq = 0;
+        let bundlePromise = null;
+
+        const updateStatus = () => {
+          const st = $('#vr-status', panel);
+          if (!st || !bundleCache?.data) return;
+          const ms = bundleCache.data.totalMs;
+          st.innerHTML = `<span>${ALL_COUNT} categories cached for instant switching${ms ? ` · loaded in ${(ms / 1000).toFixed(1)}s` : ''}</span><button type="button" class="plain" id="vr-refresh">Reload warehouse</button>`;
+          $('#vr-refresh', st).onclick = () => { bundleCache = null; bundlePromise = null; selectCategory(activeMode.isArch, activeMode.kind); };
         };
-        $$('[data-rk]', panel).forEach(b => { b.onclick = () => loadKind(b.dataset.rk); });
-        $$('[data-arch]', panel).forEach(b => { b.onclick = () => loadArch(b.dataset.arch); });
-        loadKind('top_scoring');
+
+        const ensureBundle = async () => {
+          if (bundleCache && bundleCache.fp === (wh.fingerprint || 'none')) return bundleCache.data;
+          if (!bundlePromise) {
+            bundlePromise = api('vault/records-bundle?limit=15')
+              .then(data => {
+                bundleCache = { fp: wh.fingerprint || 'none', data };
+                bundlePromise = null;
+                return data;
+              })
+              .catch(err => {
+                bundlePromise = null;
+                throw err;
+              });
+          }
+          return bundlePromise;
+        };
+
+        const selectCategory = async (isArch, kind) => {
+          activeMode = { isArch, kind };
+          const mySeq = ++reqSeq;
+          $$('[data-rk]', panel).forEach(b => b.setAttribute('aria-pressed', String(!isArch && b.dataset.rk === kind)));
+          $$('[data-arch]', panel).forEach(b => b.setAttribute('aria-pressed', String(isArch && b.dataset.arch === kind)));
+
+          // Instant 0ms switch when bundle is already cached
+          if (bundleCache && bundleCache.fp === (wh.fingerprint || 'none')) {
+            updateStatus();
+            const rows = isArch ? bundleCache.data.archetypes?.[kind] : bundleCache.data.records?.[kind];
+            if (isArch) renderArchTable(kind, rows || []);
+            else renderRecordTable(kind, rows || []);
+            return;
+          }
+
+          const out = $('#vr-out', panel);
+          const stop = showVaultLoading(
+            out,
+            `Pre-loading all ${ALL_COUNT} categories in one DuckDB pass so switching tabs is instant afterward`,
+            'usually 2–4s on first open',
+          );
+          try {
+            const data = await ensureBundle();
+            stop();
+            if (mySeq !== reqSeq) return;
+            updateStatus();
+            const rows = isArch ? data.archetypes?.[kind] : data.records?.[kind];
+            if (isArch) renderArchTable(kind, rows || []);
+            else renderRecordTable(kind, rows || []);
+          } catch {
+            // Fallback to individual endpoint if bundle failed
+            const url = isArch ? `vault/archetypes?kind=${encodeURIComponent(kind)}&limit=15` : `vault/records?kind=${encodeURIComponent(kind)}&limit=15`;
+            const r = await api(url).catch(() => ({ rows: [] }));
+            stop();
+            if (mySeq !== reqSeq) return;
+            if (isArch) renderArchTable(kind, r.rows || []);
+            else renderRecordTable(kind, r.rows || []);
+          }
+        };
+
+        $$('[data-rk]', panel).forEach(b => { b.onclick = () => selectCategory(false, b.dataset.rk); });
+        $$('[data-arch]', panel).forEach(b => { b.onclick = () => selectCategory(true, b.dataset.arch); });
+        selectCategory(false, 'top_scoring');
       }
     };
 
