@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+from player_ledger import player_ledger
 
 BREF_ORIGIN = "https://www.basketball-reference.com"
 BREF_AGENT = "BucketsHQ/1.0 (personal editorial verification)"
@@ -2378,6 +2379,7 @@ def _act_bref_fetch(_con, _real, params: dict) -> dict:
 DB_ACTIONS = {
     "status": _act_status,
     "resolve_players": _act_resolve_players,
+    "player_ledger": player_ledger,
     "player_dossier": _act_player_dossier,
     "compare_players": _act_compare_players,
     "game_boxscore": _act_game_boxscore,

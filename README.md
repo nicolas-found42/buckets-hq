@@ -75,6 +75,12 @@ The series (Area Codes, Shoe Phone, Collect Call and the rest) are types of post
 
 **On this day** lists what happened in NBA history on today's date, or any other date. Press **Make a post** next to one, or **Save as idea** for later. Nothing from that page goes out unless you make a post from it and approve it. HQ combines local entries with NBA.com history and available NBA Warehouse records. It refreshes the NBA.com list after 30 days.
 
+**Stats vault → Player profile** accepts a full name or a nickname. Use the numbered shortcuts to move between the biography, coverage, performance chart, season ledger and source vault. Pick a time lens to change coverage throughout the profile. **Career** stops at the final season and **Full lifecycle** includes later reporting. The ledger has its own scope. Its annual rows combine trades and use season ending years.
+
+The dashboard reads the local NBA Warehouse and Basketball-Reference player tables, then checks HQ news, Wikipedia, configured web search, Google News, Wikidata, Open Library and Apple Podcasts. Discovery results are cached locally for six hours. A missing season, source or game log can leave gaps. The ledger distinguishes missing inputs from zero. Check the number of logged games before citing a high or threshold. Tone uses keyword matches in available headlines and excerpts. Share and attention describe the indexed sample. Repeated links and syndicated headlines count once. **LOW** means fewer than 20 mentions, **MED** means 20–99 and **HIGH** starts at 100.
+
+For a warehouse player, select a field in **Persona** or **Voice** to add or correct a cited observation. **Find sources** can use search credits and sends the public player name and research topic. Open the original and check the words, speaker and date before saving. A catalog match alone cannot document a trait. Notes stay in the local [database](docs/README.md#local-database) under the player's ID. Include all records in a backup to retain them. **Save as idea** remains a separate action.
+
 ### News wire and Trends
 
 Press **Pull fresh data** on either page. **News wire** lets you narrow the list by coverage, publication and topic. Choose **Local** for three publications per team or **Video** for team channels and shows. **Draft** covers prospects and picks. **Fantasy & betting** separates lineup and wagering coverage from game previews. **Save as idea** keeps the link for later.

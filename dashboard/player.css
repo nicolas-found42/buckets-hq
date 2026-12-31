@@ -1,0 +1,101 @@
+/* Stats Vault terminal inside the Explorer pane. */
+.pt {
+  --night:#0b141d; --pane:#101e2a; --border:#314653; --ice:#67d7ed; --gold:#ffc465;
+  background:var(--night); color:#ebf2f6; color-scheme:dark; font:13px/1.48 var(--font);
+  container-type:inline-size; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.pt * { min-width:0 }
+.pt :is(small,.pt-muted) { color:#a9bdca; font-size:11px }
+.pt :is(p,small) { max-width:none; margin:3px 0 }
+.pt a { color:var(--ice) }
+.pt b { font-weight:600 }
+.pt :is(button,select) {
+  font:12px/1.3 var(--font); min-height:26px; height:auto; border:1px solid #465e6e;
+  border-radius:2px; background:#1c3040; color:#e3eff7; padding:4px 7px; box-shadow:none;
+  text-shadow:none; max-width:100%; white-space:normal; cursor:pointer;
+}
+.pt button:hover,.pt select:hover { color:white; border-color:var(--ice); background:#214960 }
+.pt button[aria-pressed=true], .pt button.main { color:#0c1721; background:var(--gold); border-color:var(--gold); font-weight:700 }
+.pt :focus-visible { outline:2px solid var(--ice); outline-offset:1px }
+.pt .pt-slot,.pt [data-jump] { background:none; color:var(--ice); border:0; min-height:20px; padding:1px 3px; text-align:left }
+.pt .pt-slot { padding-left:0; font-weight:600 }
+.pt :is(.pt-id,.pt-pair,.pt-grid,.pt-band,.pt-kpi,.pt-axis) { display:grid; gap:1px }
+.pt .pt-id { grid-template-columns:1fr 1fr; padding:15px 16px 10px; gap:15px; align-items:center; border-top:3px solid var(--gold) }
+.pt-id h2 { color:white; font:700 25px/1.4 var(--font-title); margin:1px 0 }
+.pt-id em { color:#7ce5c5; font:700 11px monospace; vertical-align:middle; padding:2px 5px; border:1px solid #388575; border-radius:8px }
+.pt-id p,.pt-id>div+div { color:#bbcad6; font-size:12px }
+.pt .pt-sticky { position:sticky; top:0; z-index:5; background:var(--night); box-shadow:0 3px 8px #0005 }
+.pt :is(.pt-controls,.pt-top,.pt-options,.pt-nav,.pt-empty,.pt-line) { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.pt .pt-options { gap:2px }
+.pt .pt-top { padding:6px 10px; justify-content:space-between; border-top:1px solid var(--border) }
+.pt .pt-top>span { font:11px monospace; color:var(--gold) }
+.pt .pt-nav { flex-wrap:nowrap; overflow:auto; gap:0; padding:2px 8px; justify-content:space-between; background:#192f40 }
+.pt .pt-nav button { flex:none; font:11px monospace; padding:4px 6px }
+.pt .pt-kpi { grid-template-columns:repeat(6,1fr); background:var(--border) }
+.pt .pt-fact { display:flex; flex-direction:column; padding:6px 10px; background:#142634 }
+.pt .pt-fact>b { font:600 14px/1.45 Menlo,monospace; color:#fff }
+.pt .pt-kpi b { font-size:18px; color:var(--gold) }
+.pt .pt-fact small { margin:0 }
+.pt .pt-fact small:first-child,.pt h4 { text-transform:uppercase; letter-spacing:.05em }
+.pt .pt-pair { grid-template-columns:58fr 42fr; align-items:start }
+.pt .pt-human { grid-template-columns:60fr 40fr }
+.pt section { margin:1px; border:1px solid var(--border); background:var(--pane) }
+.pt section h3 { background:#203443; padding:7px 11px; font:600 14px var(--font-title); color:white; margin:0 }
+.pt h3 small { float:right; font:12px monospace; color:var(--ice) }
+.pt h3 b { margin-right:6px; font:12px monospace; color:var(--gold) }
+.pt h4 { font:600 11px var(--font); color:var(--gold); margin:13px 0 5px }
+.pt .pt-body { padding:10px 12px }
+.pt .pt-lead { font:600 17px var(--font-title); color:#fff }
+.pt .pt-grid { grid-template-columns:repeat(2,1fr); gap:4px 10px }
+.pt .pt-three { grid-template-columns:repeat(3,1fr); gap:3px }
+.pt .pt-band { grid-template-columns:30fr 38fr 32fr; gap:15px }
+.pt :is(.pt-axis,.pt-empty,.pt-entry,article,.pt-line) { border-bottom:1px solid #293c49; padding:5px 0 }
+.pt .pt-line,.pt .pt-empty { justify-content:space-between }
+.pt .pt-empty span { color:#9bafbc; font-size:11px }
+.pt .pt-axis { grid-template-columns:1.5fr 1fr 33px; gap:8px; align-items:center }
+.pt :is(.pt-axis,.pt-band) small,.pt article>b { display:block }
+.pt :is(.pt-bar,.pt-axis>div,.pt-tilt) { display:flex; background:#273d4c; height:7px }
+.pt .pt-bar { height:10px; margin:9px 0 }
+.pt .pt-tilt { background:linear-gradient(90deg,#273d4c 49.5%,#b9c5cd 50%,#273d4c 50.5%) }
+.pt .pt-controls { gap:8px 12px; margin:6px 0 10px }
+.pt .pt-plot { width:100%; display:block; background:#09141c; touch-action:pan-y }
+.pt .pt-plot text { fill:#cadce7; font:13px monospace }
+.pt input[type=range] { width:90%; margin:5px 5%; accent-color:var(--gold) }
+.pt output { color:var(--ice); display:block; min-height:38px }
+.pt .pt-amber { color:var(--gold) }
+.pt .pt-cyan { color:var(--ice) }
+.pt .pt-scroll,.pt .pt-feed { overflow:auto; max-height:520px }
+.pt table { width:100%; font:12px/1.5 Menlo,monospace; border-collapse:separate; border-spacing:0; white-space:nowrap; background:var(--night) }
+.pt :is(th,td) { color:#e3eef6; background:var(--night); padding:5px 7px; border:0; border-bottom:1px solid #243949; text-align:right; font:inherit }
+.pt tr:hover>* { background:#283e50 }
+.pt tr>:nth-child(-n+3) { position:sticky; left:0; min-width:85px; text-align:left; background:#172b39 }
+.pt tr>:nth-child(2) { left:85px; min-width:40px }
+.pt tr>:nth-child(3) { left:125px; max-width:120px; white-space:normal }
+.pt thead tr>th { position:sticky; top:0; z-index:1; color:var(--ice); background:#203443 }
+.pt thead tr>:nth-child(-n+3) { z-index:2 }
+.pt tfoot tr>*,.pt td strong { color:var(--gold); font-weight:bold }
+.pt summary { color:var(--ice); cursor:pointer; margin:6px 0 }
+#pt-source,#pt-source label { display:grid; gap:5px }
+#pt-source { gap:9px }
+#pt-source label:has([type=checkbox]) { display:block }
+@container (max-width:830px) {
+  .pt .pt-pair,.pt .pt-band { grid-template-columns:1fr }
+  .pt .pt-kpi { grid-template-columns:repeat(3,1fr) }
+  .pt .pt-top>b,.pt .pt-kpi small:last-child { display:none }
+  .pt .pt-kpi b { font-size:14px }
+}
+@container (max-width:550px) {
+  .pt .pt-id,.pt .pt-grid:not(.pt-three) { grid-template-columns:1fr }
+  .pt .pt-top { padding:4px }
+  .pt .pt-top button,.pt .pt-fact { font-size:11px; padding:3px 4px }
+  .pt .pt-kpi b,.pt .pt-three .pt-fact>b { font-size:12px }
+  .pt .pt-fact small { font-size:10px }
+  .pt .pt-options { flex-wrap:nowrap; overflow:auto; max-width:100% }
+  .pt .pt-options button { flex:none }
+  .pt .pt-plot { min-width:520px }
+  .pt [data-part=GP] .pt-body { overflow:auto }
+}
+@media (max-height:610px) { .pt .pt-sticky { position:static } }
+#pt-research { margin:8px 0 12px }
+#pt-research>div { max-height:175px; overflow:auto }
+#pt-research p { margin:6px 0; overflow-wrap:anywhere }

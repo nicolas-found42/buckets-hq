@@ -1,6 +1,8 @@
 // Stats vault: local 1946-2026 NBA Warehouse + Basketball-Reference verifier + Jev Story Alchemist.
 import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.js';
 
+import { mountTerminal } from './player-terminal.js';
+
 const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea') =>
   `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar }))}">${esc(label)}</button>`;
 
@@ -29,84 +31,6 @@ function showVaultLoading(target, reason, estimate) {
     elapsedEl.textContent = `${((Date.now() - started) / 1000).toFixed(1)}s`;
   }, 200);
   return () => clearInterval(timer);
-}
-
-function renderDossier(d) {
-  if (!d?.found) return '<p class="quiet">Player not found. Try a full name or well-known nickname (e.g. T-Mac, Pistol Pete, Dr. J).</p>';
-  const p = d.bio || d.player || {}, reg = d.career?.Regular, po = d.career?.Playoffs;
-  const name = d.name || p.name || '';
-  const top = d.regularHighs?.[0];
-  const ideaTitle = top ? `${name}'s ${top.pts}-point career high (${top.date})` : `${name} career spotlight`;
-  const ideaBody = [
-    top ? `${name} scored a regular-season career high ${top.pts} PTS (${top.reb ?? 0} REB, ${top.ast ?? 0} AST, ${top.fgm}-${top.fga} FG, ${top.ftm}-${top.fta} FT) on ${top.date} for ${top.team} vs ${top.opponent} (${top.awayAbbr} ${top.awayScore}-${top.homeAbbr} ${top.homeScore}).` : '',
-    reg ? `Career regular season (${reg.games} G): ${reg.ppg} PPG, ${reg.rpg} RPG, ${reg.apg} APG. ${d.allStars}x All-Star.` : '',
-    p.summary ? p.summary.slice(0, 260) : '',
-    top?.brefUrl || p.brefUrl || p.wikipediaUrl || '',
-  ].filter(Boolean).join('\n\n');
-
-  const highRows = (list, label) => list?.length ? `<h3>${label}</h3><div class="scroll" tabindex="0" role="region" aria-label="${esc(label)}"><table>
-    <thead><tr><th>Date</th><th>Matchup</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th>Shooting</th><th>Box score</th></tr></thead>
-    <tbody>${list.map(g => `<tr>
-      <td style="white-space:nowrap">${esc(g.date)}</td>
-      <td>${esc(g.team)} vs ${esc(g.opponent)}${g.awayScore != null ? ` <span class="quiet">(${esc(g.awayAbbr)} ${g.awayScore}-${esc(g.homeAbbr)} ${g.homeScore})</span>` : ''}</td>
-      <td class="r"><b>${g.pts}</b></td><td class="r">${g.reb ?? '–'}</td><td class="r">${g.ast ?? '–'}</td>
-      <td class="small">${g.fgm ?? '?'}-${g.fga ?? '?'} FG${g.fg3a ? `, ${g.fg3m}-${g.fg3a} 3P` : ''}, ${g.ftm ?? '?'}-${g.fta ?? '?'} FT</td>
-      <td>${g.brefUrl ? `<a href="${href(g.brefUrl)}" target="_blank" rel="noopener">BRef</a> <button type="button" class="plain" data-bref="${esc(g.brefUrl)}">Verify</button>` : '–'}</td>
-    </tr>`).join('')}</tbody></table></div>` : '';
-
-  const sourcesBar = Array.isArray(d.sourcesConsulted) && d.sourcesConsulted.length
-    ? `<p class="small quiet" style="margin:0 0 10px"><b>Sources consulted:</b> ${d.sourcesConsulted.filter(s => s.hits > 0).map(s => `<span class="badge">${esc(s.name)} (${s.hits})</span>`).join('') || 'None'}</p>`
-    : '';
-  const newsItems = [...(d.news?.local || []), ...(d.news?.web || [])];
-  const newsSection = newsItems.length
-    ? `<h3>News &amp; Web coverage (${newsItems.length})</h3><ul class="list">${newsItems.slice(0, 8).map(n => `<li><span>${n.url ? `<a href="${href(n.url)}" target="_blank" rel="noopener"><b>${esc(n.title)}</b></a>` : `<b>${esc(n.title)}</b>`}<br><span class="quiet small">${esc([n.date, n.source || n.by || 'Web', n.snippet || n.summary].filter(Boolean).join(' · '))}</span></span></li>`).join('')}</ul>`
-    : '';
-  const historyItems = d.history?.milestones || [];
-  const historySection = historyItems.length
-    ? `<h3>NBA History archive (${historyItems.length})</h3><ul class="list">${historyItems.slice(0, 8).map(m => `<li><span><b>${esc(m.date)}</b> · ${esc(m.text)}</span>${m.url ? `<a href="${href(m.url)}" target="_blank" rel="noopener">NBA.com</a>` : ''}</li>`).join('')}</ul>`
-    : '';
-  const trendParts = [
-    d.trends?.topic && `HQ News Trends: ${d.trends.topic.stories} stories across ${d.trends.topic.outlets} outlets (${d.trends.topic.sample || ''})`,
-    d.trends?.playerWikipedia?.views != null && `Wikipedia readership (${d.trends.playerWikipedia.date}): ${fmt(d.trends.playerWikipedia.views)} daily views${d.trends.playerWikipedia.change != null ? ` (${d.trends.playerWikipedia.change > 0 ? '+' : ''}${d.trends.playerWikipedia.change}% vs 7d avg)` : ''}`,
-    ...(d.trends?.searches || []).map(q => `Google Trends (${q.market}): ${q.term}${q.traffic ? ` · ${q.traffic}` : ''}`),
-    ...(d.trends?.social || []).map(s => `${s.site}: ${s.accounts} of ${s.totalAccounts} accounts`),
-  ].filter(Boolean);
-  const ytItems = d.trends?.videos || [];
-  const trendsSection = (trendParts.length || ytItems.length)
-    ? `<h3>Trends &amp; attention</h3>${trendParts.length ? `<ul class="list">${trendParts.map(t => `<li><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}${ytItems.length ? `<p class="small quiet" style="margin-top:6px"><b>YouTube:</b> ${ytItems.slice(0, 4).map(v => v.url ? `<a href="${href(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)).join(' · ')}</p>` : ''}`
-    : '';
-  const bioFacts = [
-    p.born && `Born: ${p.born}`,
-    p.died && `Died: ${p.died}`,
-    p.college && `College: ${p.college}`,
-    p.highSchool && `High School: ${p.highSchool}`,
-    p.relatives && `Relatives: ${p.relatives}`,
-    p.hallOfFame && `Hall of Fame: ${p.hallOfFame}`,
-    p.currentTeam && `Current team: ${p.currentTeam}${p.currentJersey != null ? ` #${p.currentJersey}` : ''}`,
-  ].filter(Boolean);
-
-  return `<section class="vault-card">
-    <div class="head" style="margin:0 0 10px"><div><h2 style="margin:0">${esc(name)}</h2><p class="quiet small">${esc([p.fromYear && `${p.fromYear}–${p.toYear || ''}`, p.position, p.height && `${p.height}${p.weight ? ', ' + p.weight : ''}`, p.college, d.allStars ? `${d.allStars}× All-Star` : ''].filter(Boolean).join(' · '))}</p></div>
-    <div class="row">${p.brefUrl ? `<a class="btn" href="${href(p.brefUrl)}" target="_blank" rel="noopener">Basketball-Reference</a>` : ''}${p.wikipediaUrl ? `<a class="btn" href="${href(p.wikipediaUrl)}" target="_blank" rel="noopener">Wikipedia</a>` : ''}${ideaBtn(ideaTitle, ideaBody, p.active ? 'spotlight' : 'retired')}</div></div>
-    ${sourcesBar}
-    ${p.summary ? `<p style="margin:0 0 8px">${esc(p.summary)}</p>` : ''}
-    ${p.accolades?.length ? `<p class="small" style="margin:0 0 8px">${p.accolades.map(a => `<span class="badge badge-info">${esc(a)}</span>`).join('')}</p>` : ''}
-    ${bioFacts.length ? `<p class="small quiet" style="margin:0 0 12px">${esc(bioFacts.join(' · '))}</p>` : ''}
-    <div class="vault-metrics">
-      ${reg ? `<div><span class="quiet small">Regular season (${reg.games} G)</span><b>${reg.ppg} PPG · ${reg.rpg} RPG · ${reg.apg} APG</b><span class="small">High: ${reg.careerHighPts ?? reg.maxPts} PTS</span></div>` : ''}
-      ${po ? `<div><span class="quiet small">Playoffs (${po.games} G)</span><b>${po.ppg} PPG · ${po.rpg} RPG · ${po.apg} APG</b><span class="small">High: ${po.careerHighPts ?? po.maxPts} PTS</span></div>` : ''}
-      ${d.draft ? `<div><span class="quiet small">Draft</span><b>#${d.draft.pick ?? d.draft.overall} overall (${d.draft.year})</b><span class="small">${esc(d.draft.team)}</span></div>` : ''}
-      ${d.topAwardVotes?.length ? `<div><span class="quiet small">Top Award Shares</span><b>${esc(d.topAwardVotes.slice(0, 3).map(a => `${a.year} ${a.award.toUpperCase()}${a.winner ? ' ★' : ` (${a.share})`}`).join(', '))}</b></div>` : ''}
-      ${d.salaries?.totalUsd ? `<div><span class="quiet small">Listed Salaries (${d.salaries.fromYear}–${d.salaries.toYear})</span><b>$${Number(d.salaries.totalUsd).toLocaleString()}</b><span class="small">Peak: $${Number(d.salaries.peakUsd).toLocaleString()}</span></div>` : ''}
-    </div>
-    ${newsSection}
-    ${trendsSection}
-    ${historySection}
-    ${highRows(d.regularHighs, 'Top regular-season scoring games')}
-    ${highRows(d.playoffHighs, 'Top playoff scoring games')}
-    ${d.teams?.length ? `<details style="margin-top:12px"><summary>Teams &amp; seasons (${d.teams.length})</summary><ul class="list">${d.teams.map(t => `<li><span><b>${esc(t.team)}</b> (${esc(t.from)}–${esc(t.to)})</span><span>${t.games} games</span></li>`).join('')}</ul></details>` : ''}
-    <div id="bref-out" style="margin-top:12px"></div>
-  </section>`;
 }
 
 function renderCompare(cmp) {
@@ -375,16 +299,18 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
         const runLookup = async (playerName, btn) => {
           const mySeq = ++seq;
           const out = $('#vp-out', panel);
-          const stop = showVaultLoading(out, `Loading unified profile for ${playerName} (Warehouse + Wikipedia + news)`, 'usually 1–3s');
-          const res = await act(btn, () => api(`player/profile?name=${encodeURIComponent(playerName)}`));
+          const stop = showVaultLoading(out, `Loading player records and public sources for ${playerName}`, 'uncached sources can take longer');
+          const res = await act(btn, () => api(`player/profile?terminal=1&name=${encodeURIComponent(playerName)}`));
           stop();
-          if (mySeq !== seq || !res) return;
-          out.innerHTML = renderDossier(res);
+          if (mySeq !== seq || !out.isConnected) return;
+          if (!res) { out.textContent = 'Could not load the profile. Try again.'; return; }
+          if (!res.found) { out.textContent = 'Player not found. Try a full name or a nickname like T-Mac.'; return; }
+          mountTerminal(out, res, ideaBtn);
           wireIdeas(out); wireBrefButtons(out);
         };
         $('#vp', panel).onsubmit = e => {
           e.preventDefault();
-          runLookup(e.target.name.value, $('button', e.target));
+          runLookup(formData(e.target).name, $('button', e.target));
         };
         if (prefill) runLookup(prefill, null);
       } else if (name === 'compare') {
