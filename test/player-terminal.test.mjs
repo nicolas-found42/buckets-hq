@@ -384,7 +384,7 @@ test('chained Jev + DeepSeek V4.1 Flash pipeline populates every slot, handles s
   assert.equal(first.terminal.sectionsStatus.narrative_comentions.status, 'ok');
   assert.equal(first.terminal.sectionsStatus.peers_enrichment.status, 'ok');
   assert.ok(first.terminal.pipeline.jevCalls >= 4, 'multiple chained Jev calls ran');
-  assert.ok(first.terminal.pipeline.repairedSlots >= 1, 'Stage 6 Jev verification repaired contradicted slot');
+  assert.ok(first.terminal.pipeline.rejectedSlots >= 1, 'Stage 6 quarantined a contradicted slot');
   assert.equal(first.terminal.ref.facts['Public posture · Guarded ↔ Theatrical'].score, 30, 'Jev Stage 4 calibrated score (3.2 -> +30)');
   assert.match(first.terminal.comentionStories['Brooklyn Nets'].story, /Brooklyn/);
   assert.match(first.terminal.peerStories['Jim Spanarkel'].inCommon, /efficiently/);
@@ -439,7 +439,7 @@ test('chained Jev + DeepSeek V4.1 Flash pipeline populates every slot, handles s
   // 7. Saved profile flows directly into profileToEvidenceRecords & summarizeProfile for Ideas/Posts
   const evRecords = profileToEvidenceRecords(afterGame);
   assert.ok(evRecords.some(r => r.kind === 'Saved Dossier'));
-  assert.ok(evRecords.some(r => r.kind === 'Co-mention Story'));
+  assert.ok(evRecords.some(r => r.kind === 'Co-mention Story' && r.speculative));
   const summary = summarizeProfile(afterGame);
   assert.ok(summary.savedDossier?.tagline);
 });

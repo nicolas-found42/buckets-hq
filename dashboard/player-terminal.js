@@ -1,7 +1,7 @@
 import { act, api, esc, href, shortDay, toast } from './app.js';
 import { aggregate, best, distinct, finite, ledgerRows, ratio } from './player-stats.js';
 import { axes, lenses, periods, pulse, tiers, tone, triggers } from './player-pulse.js';
-import { categories, sections } from './player-slots.js';
+import { categories, sections, evidenceStatus } from './player-slots.js';
 import { buttons, ledger, num, season, select, signed, timeline } from './player-charts.js';
 
 const modules = [
@@ -163,23 +163,29 @@ function evidenceIndex(p) {
       const note = ref.facts?.[slot];
       if (!note) {
         if (isFailed) return '';
-        return `<div class="pt-entry"><b class="pt-slot-label">${esc(slot)}</b><div>Populated from career archive (${esc(p.name)}).</div></div>`;
+        return `<div class="pt-entry"><b class="pt-slot-label">${esc(slot)}</b><div>Research in progress.</div></div>`;
       }
-      const isQuote = /^(Witness|Self|Lexicon)/.test(slot) && note.verbatim !== false;
-      const verdict = note.jevCheck?.verdict;
-      const verifiedTag = verdict === 'supports' || verdict === 'partial'
-        ? `<span class="pt-verified" title="Cross-checked against source by Jev">✓</span>`
-        : verdict === 'unsupported'
-          ? `<span class="pt-unverified" title="Source passage did not fully settle this synthesis">~</span>`
-          : '';
+      const status = evidenceStatus(note);
+      const verified = status === 'Verified';
+      const rejected = ['Unsupported', 'Contradicted'].includes(status);
+      const isQuote = verified && note.verbatim;
+      const verifiedTag = verified
+        ? '<span class="pt-verified">✓ Verified</span>'
+        : `<span class="pt-unverified">${status}</span>`;
       const isClaim = slot.startsWith('Claim');
-      const verdictPill = isClaim && note.detail
+      const verdictPill = isClaim && verified && note.detail
         ? `<span class="pt-verdict" data-verdict="${esc(note.detail)}">${esc(note.detail)}</span>` : '';
+      const passage = note.jevCheck?.excerpt;
+      const context = note.offlineFallback && (/^(Self|Witness|Lexicon|Claim) /.test(slot) || sections.Behavior.includes(slot));
+      const content = rejected ? 'Excluded from writing because the source did not support this entry.'
+        : context ? 'Research continues. No verified account is available yet.'
+        : isQuote ? '“' + note.text + '”' : note.text;
       return `<div class="pt-entry">
         <div class="pt-entry-head"><b class="pt-slot-label">${esc(slot)}</b> ${verdictPill} ${cite(note)} ${verifiedTag}</div>
-        ${finite(note.score)?`<div class="pt-meter-row"><meter min="-50" max="50" value="${note.score}"></meter> <span>${signed(note.score)}</span></div>`:''}
-        <div>${esc(isQuote ? '“' + note.text + '”' : note.text)}</div>
-        <small>${esc(join([!isClaim ? note.detail : '', note.evidence, note.date]))}</small>
+        ${verified && finite(note.score)?`<div class="pt-meter-row"><meter min="-50" max="50" value="${note.score}"></meter> <span>${signed(note.score)}</span></div>`:''}
+        <div>${esc(content)}</div>
+        ${!rejected && !context ? `<small>${esc(join([note.speaker, !isClaim ? note.detail : '', note.evidence, note.date]))}</small>` : ''}
+        ${passage ? `<details><summary>Checked passage</summary><p>${esc(passage)}</p></details>` : ''}
       </div>`;
     }).filter(Boolean).join('');
     if (!items && isFailed) return '';
@@ -224,14 +230,14 @@ function biography(p,regular,index) {
       ${moment ? '<p>'+esc(moment.date+' · '+(moment.text || moment.description))+index.cite(moment)+'</p>' : ''}</div>`);
   }
   if (state!=='ACTIVE') {
-    const legacy=ref.facts.Ventures || ref.facts.Institutions;
+    const legacy=[ref.facts.Ventures,ref.facts.Institutions].find(f=>f && ['Verified','Reference'].includes(evidenceStatus(f)));
     chapters.push(`<div class="pt-entry"><b>${count+1} · After the NBA</b><p>${esc(p.bio.hallOfFame || (ref.hof ? 'Hall of Fame class of '+ref.hof : 'Post-playing legacy and basketball footprint tracked in public records.'))} ${index.primary}
     ${legacy ? esc(legacy.text)+index.cite(legacy) : ''}</p></div>`);
   }
   const scoutAxes=[['Volume & gravity','pts','Scoring load','Points per game'],['Shot efficiency','ts','Shot economy','True shooting'],['Playmaking','ast','Pass creation','Assists per game'],['Defense','defense','Defensive impact','Defensive win shares'],['Motor & durability','minutes','Court time','Minutes played'],['Off-ball portability','rate','Lineup contribution','Win shares per 48']];
   return `<p class="pt-lead">${esc(ref.tagline || p.bio.description || p.name)} ${index.primary || index.wiki}</p>
     <p>${peak ? 'Peak scoring · '+num(peak.pts_pg)+' PPG in '+season(peak.yr)+' · '+signed(peak.rts)+' points vs league TS.' : line(regular.career)} ${index.data}</p>
-    <p>${esc(p.bio.summary || ref.facts.Tactics?.text || ref.facts['Public contrast']?.text || p.history.milestones[0]?.text)} ${p.bio.summary?index.wiki:index.primary}</p>
+    <p>${esc(p.bio.summary || p.history.milestones[0]?.text || '')} ${p.bio.summary?index.wiki:index.primary}</p>
     ${heading('Origins & entry')}<p>${esc(ref.origin || join([p.bio.highSchool,p.bio.college || stats.bio?.colleges,p.bio.draft]) || 'Career entry tracked in league archive')} ${index.data}</p>
     <small>${esc(p.bref?.preNBA?.join(' · '))}</small>
     ${heading('Career chapters')} ${chapters.join('')}
