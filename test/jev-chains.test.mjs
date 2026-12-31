@@ -145,6 +145,43 @@ test('Chain 2 (Vault Story Alchemist) runs 2-stage non-circular BRef grounding a
   }
 });
 
+test('Chain 2 (Alchemist) reserves candidate slots for new story archetypes when legacy pools are full', async () => {
+  setWarehouseRunner(async (action, params) => {
+    if (action === 'status') return { available: true };
+    if (action === 'on_this_day') return { events: Array.from({ length: 4 }, (_, i) => ({ date: `200${i}-03-11`, title: `OTD ${i}`, detail: `Event ${i}` })) };
+    if (action === 'records' && params.kind === 'top_scoring') return { rows: Array.from({ length: 4 }, (_, i) => ({ date: `201${i}-01-01`, seasonType: 'Regular', player: `Scorer ${i}`, pts: 60 + i, reb: 5, ast: 5, matchup: 'A vs B' })) };
+    if (action === 'records' && params.kind === 'upsets') return { rows: Array.from({ length: 4 }, (_, i) => ({ date: `202${i}-02-01`, season: '2023-24', winner: `Dog ${i}`, loser: 'Fav', score: '110-100', underdogDecimal: 9 + i })) };
+    if (action === 'records' && params.kind === 'mvp_races') return { rows: Array.from({ length: 3 }, (_, i) => ({ season: `199${i}`, winner: `Win ${i}`, winnerPts: 900, runnerUp: `Run ${i}`, runnerUpPts: 890, margin: '10' })) };
+    if (action === 'records' && params.kind === 'salaries') return { rows: Array.from({ length: 2 }, (_, i) => ({ season: `202${i}-25`, player: `Star ${i}`, team: 'LAL', salary: 50e6 })) };
+    if (action === 'story_archetypes' && params.archetype === 'draft_steals') return { rows: [{ draftYear: 2014, pick: 41, player: 'Nikola Jokic', team: 'DEN', careerPpg: 21.6, careerGames: 700, allStars: 7, mvps: 3 }] };
+    if (action === 'story_archetypes' && params.archetype === 'playoff_risers') return { rows: [{ player: 'Jamal Murray', regPpg: 17.5, poPpg: 24.2, diff: 6.7, poGames: 65 }] };
+    if (action === 'story_archetypes' && params.archetype === 'triple_double_monsters') return { rows: [{ date: '2022-12-27', seasonType: 'Regular', player: 'Luka Doncic', team: 'DAL', opponent: 'NYK', pts: 60, reb: 21, ast: 10 }] };
+    if (action === 'story_archetypes' && params.archetype === 'five_by_five') return { rows: [{ date: '1990-03-03', player: 'Hakeem Olajuwon', team: 'HOU', opponent: 'GSW', pts: 29, reb: 18, ast: 9, stl: 5, blk: 11 }] };
+    return { rows: [] };
+  });
+  let seen = [];
+  const mockJev = async (_state, qs) => {
+    const entries = Object.entries(qs);
+    if (entries.some(([k]) => k.startsWith('cult_'))) {
+      seen = entries.filter(([k]) => k.startsWith('cult_')).map(([, q]) => String(q.instructions.card || ''));
+    }
+    return {
+      cost: 0.001, model: 'jev-1.16',
+      answers: Object.fromEntries(entries.map(([k, q]) => {
+        if (q.type === 'noul') return [k, { type: 'noul', noul: 0.85 }];
+        if (q.type === 'score') return [k, { type: 'score', score: 2.5, probabilities: [0.05, 0.1, 0.25, 0.6] }];
+        const first = Object.keys(q.criteria)[0];
+        return [k, { type: 'choice', choice: first, probabilities: Object.fromEntries(Object.keys(q.criteria).map(c => [c, c === first ? 0.9 : 0.02])) }];
+      })),
+    };
+  };
+  await mineVaultStories({ day: '03-11', limit: 6, useBref: false, jevAsk: mockJev });
+  assert.equal(seen.length, 16, 'sends full 16-card slate to Jev');
+  for (const cat of ['Draft Steal:', 'Playoff Riser:', 'Triple-Double Monster:', '5×5 Club:']) {
+    assert.ok(seen.some(s => s.startsWith(cat)), `expected ${cat} to be included despite full legacy pools`);
+  }
+});
+
 test('Chain 3 (Idea Triage) flags debunked claims against Warehouse records', async () => {
   setWarehouseRunner(async action => {
     if (action === 'status') return { available: true };

@@ -444,7 +444,13 @@ def _compare_profile(con, person_id: int) -> dict:
                sum(COALESCE(pgs.points, 0)),
                sum(CASE WHEN pgs.points >= 40 THEN 1 ELSE 0 END),
                sum(CASE WHEN pgs.points >= 50 THEN 1 ELSE 0 END),
-               sum(CASE WHEN pgs.points >= 10 AND pgs.reb >= 10 AND pgs.assists >= 10 THEN 1 ELSE 0 END)
+               sum(CASE WHEN (
+                   (CASE WHEN COALESCE(pgs.points, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.reb, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.assists, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.steals, 0) >= 10 THEN 1 ELSE 0 END) +
+                   (CASE WHEN COALESCE(pgs.blocks, 0) >= 10 THEN 1 ELSE 0 END)
+               ) >= 3 THEN 1 ELSE 0 END)
         FROM core.fact_player_game_stats pgs
         JOIN core.dim_game g USING (game_id)
         WHERE pgs.person_id = ? AND g.season_type IN ('Regular', 'Playoffs')

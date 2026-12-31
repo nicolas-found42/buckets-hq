@@ -119,13 +119,10 @@ function renderCompare(cmp) {
   const shA = pa.shotProfile, shB = pb.shotProfile;
   const h2hList = Array.isArray(cmp.headToHead) ? cmp.headToHead : (cmp.headToHead ? [cmp.headToHead] : []);
   const regH2h = h2hList.find(x => x.seasonType === 'Regular') || h2hList[0];
-  const poH2h = h2hList.find(x => x.seasonType === 'Playoffs');
   const ta = a.regularHighs?.[0], tb = b.regularHighs?.[0];
   const poHighA = a.playoffHighs?.[0], poHighB = b.playoffHighs?.[0];
 
   const pct = v => v != null ? `${v}%` : '–';
-  const splitsStr = s => s && (s.fgPct != null || s.fg3Pct != null || s.ftPct != null)
-    ? `${pct(s.fgPct)} / ${pct(s.fg3Pct)} / ${pct(s.ftPct)}` : '–';
   const accoladesStr = (d, aw) => [
     aw.mvps ? `${aw.mvps}× MVP` : (d.mvps ? `${d.mvps}× MVP` : ''),
     d.allStars ? `${d.allStars}× All-Star` : '',
@@ -140,9 +137,6 @@ function renderCompare(cmp) {
   const poDelta = (reg, po) => reg?.ppg != null && po?.ppg != null
     ? `${po.ppg - reg.ppg >= 0 ? '+' : ''}${(po.ppg - reg.ppg).toFixed(1)} PPG` : '';
   const peakStr = pk => pk ? `${pk.season}: ${pk.ppg} / ${pk.rpg} / ${pk.apg} (${pk.games} G${pk.tsPct != null ? `, ${pk.tsPct}% TS` : ''})` : '–';
-  const impactStr = im => im ? `${im.season}: ${im.netRating >= 0 ? '+' : ''}${im.netRating} Net (${im.offRating} Off / ${im.defRating} Def, ${im.usgPct}% USG)` : '–';
-  const shotStr = sh => sh ? `${sh.rate3p}% 3P rate · ${sh.rateRim}% rim · ${sh.avgDist} ft avg${sh.clutchFga >= 20 ? ` · Clutch ${sh.clutchFgPct}% (${sh.clutchFga} FGA)` : ''}` : 'Pre-tracking era';
-  const moneyStr = s => s?.totalUsd ? `$${(s.totalUsd / 1e6).toFixed(1)}M total (peak $${(s.peakUsd / 1e6).toFixed(1)}M)` : '–';
 
   const debateTitle = `${a.player.name} vs. ${b.player.name} — Full career comparison`;
   const debateBody = [
@@ -169,52 +163,73 @@ function renderCompare(cmp) {
       'Save H2H angle',
     ) : '';
 
+  const cmpSpan = (text, num, other, lowerBetter = false) => {
+    const win = num != null && other != null && (lowerBetter ? num < other : num > other);
+    return win ? `<span class="cmp-win">${esc(text)}</span>` : esc(text);
+  };
   const cmpRow = (label, va, vb, numA = null, numB = null) => {
     const leadA = numA != null && numB != null && numA > numB;
     const leadB = numA != null && numB != null && numB > numA;
     return `<tr><th>${esc(label)}</th><td class="${leadA ? 'cmp-win' : ''}">${esc(va)}</td><td class="${leadB ? 'cmp-win' : ''}">${esc(vb)}</td></tr>`;
   };
+  const cmpRowHtml = (label, htmlA, htmlB) => `<tr><th>${esc(label)}</th><td>${htmlA}</td><td>${htmlB}</td></tr>`;
+  const slashHtml = (s, o) => s
+    ? `${cmpSpan(String(s.ppg), s.ppg, o?.ppg)} / ${cmpSpan(String(s.rpg), s.rpg, o?.rpg)} / ${cmpSpan(String(s.apg), s.apg, o?.apg)}`
+    : '–';
+  const splitsHtml = (s, o) => s && (s.fgPct != null || s.fg3Pct != null || s.ftPct != null)
+    ? `${cmpSpan(pct(s.fgPct), s.fgPct, o?.fgPct)} / ${cmpSpan(pct(s.fg3Pct), s.fg3Pct, o?.fg3Pct)} / ${cmpSpan(pct(s.ftPct), s.ftPct, o?.ftPct)}`
+    : '–';
+  const peakHtml = (pk, o) => pk
+    ? `${esc(pk.season)}: ${slashHtml(pk, o)} (${esc(`${pk.games} G`)}${pk.tsPct != null ? `, ${cmpSpan(`${pk.tsPct}% TS`, pk.tsPct, o?.tsPct)}` : ''})`
+    : '–';
+  const poDeltaNum = (reg, po) => reg?.ppg != null && po?.ppg != null ? +(po.ppg - reg.ppg).toFixed(1) : null;
+  const impactHtml = (im, o) => im
+    ? `${esc(im.season)}: ${cmpSpan(`${im.netRating >= 0 ? '+' : ''}${im.netRating} Net`, im.netRating, o?.netRating)} (${cmpSpan(`${im.offRating} Off`, im.offRating, o?.offRating)} / ${cmpSpan(`${im.defRating} Def`, im.defRating, o?.defRating, true)}, ${esc(`${im.usgPct}% USG`)})`
+    : '–';
+  const shotHtml = (sh, o) => sh
+    ? `${esc(`${sh.rate3p}% 3P rate · ${sh.rateRim}% rim · ${sh.avgDist} ft avg`)}${sh.clutchFga >= 20 ? ` · Clutch ${cmpSpan(`${sh.clutchFgPct}%`, sh.clutchFgPct, o?.clutchFga >= 20 ? o.clutchFgPct : null)} (${esc(`${sh.clutchFga} FGA`)})` : ''}`
+    : 'Pre-tracking era';
+  const moneyHtml = (s, o) => s?.totalUsd
+    ? `${cmpSpan(`$${(s.totalUsd / 1e6).toFixed(1)}M total`, s.totalUsd, o?.totalUsd)} (peak ${cmpSpan(`$${(s.peakUsd / 1e6).toFixed(1)}M`, s.peakUsd, o?.peakUsd)})`
+    : '–';
 
   const rowsHtml = [
     cmpRow('Career span', `${a.player.fromYear || '?'}–${a.player.toYear || '?'}`, `${b.player.fromYear || '?'}–${b.player.toYear || '?'}`),
-    cmpRow('Regular season G (W-L)',
-      regA ? `${regA.games} G${regA.wins != null ? ` (${regA.wins}-${regA.losses}, ${regA.winPct}%)` : ''}` : '–',
-      regB ? `${regB.games} G${regB.wins != null ? ` (${regB.wins}-${regB.losses}, ${regB.winPct}%)` : ''}` : '–',
-      regA?.winPct, regB?.winPct),
-    cmpRow('Regular PPG / RPG / APG',
-      regA ? `${regA.ppg} / ${regA.rpg} / ${regA.apg}` : '–',
-      regB ? `${regB.ppg} / ${regB.rpg} / ${regB.apg}` : '–',
-      regA?.ppg, regB?.ppg),
-    cmpRow('Defense & load (STL / BLK / TOV / MIN)',
-      regA?.spg != null ? `${regA.spg} / ${regA.bpg} / ${regA.tov} / ${regA.mpg}m` : '–',
-      regB?.spg != null ? `${regB.spg} / ${regB.bpg} / ${regB.tov} / ${regB.mpg}m` : '–'),
-    cmpRow('Shooting splits (FG / 3P / FT)', splitsStr(regA), splitsStr(regB)),
+    cmpRowHtml('Regular season G (W-L)',
+      regA ? `${cmpSpan(`${regA.games} G`, regA.games, regB?.games)}${regA.wins != null ? ` (${esc(`${regA.wins}-${regA.losses}`)}, ${cmpSpan(`${regA.winPct}%`, regA.winPct, regB?.winPct)})` : ''}` : '–',
+      regB ? `${cmpSpan(`${regB.games} G`, regB.games, regA?.games)}${regB.wins != null ? ` (${esc(`${regB.wins}-${regB.losses}`)}, ${cmpSpan(`${regB.winPct}%`, regB.winPct, regA?.winPct)})` : ''}` : '–'),
+    cmpRowHtml('Regular PPG / RPG / APG', slashHtml(regA, regB), slashHtml(regB, regA)),
+    cmpRowHtml('Defense & load (STL / BLK / TOV / MIN)',
+      regA?.spg != null ? `${cmpSpan(String(regA.spg), regA.spg, regB?.spg)} / ${cmpSpan(String(regA.bpg), regA.bpg, regB?.bpg)} / ${cmpSpan(String(regA.tov), regA.tov, regB?.tov, true)} / ${esc(`${regA.mpg}m`)}` : '–',
+      regB?.spg != null ? `${cmpSpan(String(regB.spg), regB.spg, regA?.spg)} / ${cmpSpan(String(regB.bpg), regB.bpg, regA?.bpg)} / ${cmpSpan(String(regB.tov), regB.tov, regA?.tov, true)} / ${esc(`${regB.mpg}m`)}` : '–'),
+    cmpRowHtml('Shooting splits (FG / 3P / FT)', splitsHtml(regA, regB), splitsHtml(regB, regA)),
     cmpRow('True Shooting (TS%)', pct(regA?.tsPct), pct(regB?.tsPct), regA?.tsPct, regB?.tsPct),
     cmpRow('Career total points',
       regA?.totalPts ? fmt(regA.totalPts) : '–',
       regB?.totalPts ? fmt(regB.totalPts) : '–',
       regA?.totalPts, regB?.totalPts),
-    cmpRow('Explosions (40+ / 50+ / Triple-Doubles)',
-      regA?.games40 != null ? `${regA.games40} / ${regA.games50} / ${regA.tripleDoubles}` : '–',
-      regB?.games40 != null ? `${regB.games40} / ${regB.games50} / ${regB.tripleDoubles}` : '–',
-      regA?.games40, regB?.games40),
-    cmpRow('Peak regular season', peakStr(pa.peakSeason), peakStr(pb.peakSeason), pa.peakSeason?.ppg, pb.peakSeason?.ppg),
-    cmpRow('Playoffs PPG / RPG / APG (vs Reg)',
-      poA ? `${poA.ppg} / ${poA.rpg} / ${poA.apg} (${poA.games} G · ${poDelta(regA, poA)})` : 'No playoff games',
-      poB ? `${poB.ppg} / ${poB.rpg} / ${poB.apg} (${poB.games} G · ${poDelta(regB, poB)})` : 'No playoff games',
-      poA?.ppg, poB?.ppg),
-    cmpRow('Playoffs TS% & W-L',
-      poA ? `${pct(poA.tsPct)}${poA.wins != null ? ` · ${poA.wins}-${poA.losses} (${poA.winPct}%)` : ''}` : '–',
-      poB ? `${pct(poB.tsPct)}${poB.wins != null ? ` · ${poB.wins}-${poB.losses} (${poB.winPct}%)` : ''}` : '–',
-      poA?.tsPct, poB?.tsPct),
-    cmpRow('Best playoff run (min 8 G)', peakStr(pa.peakPlayoffs), peakStr(pb.peakPlayoffs), pa.peakPlayoffs?.ppg, pb.peakPlayoffs?.ppg),
-    cmpRow('Regular-season career high', ta ? `${ta.pts} PTS (${ta.date} vs ${ta.opponent})` : '–', tb ? `${tb.pts} PTS (${tb.date} vs ${tb.opponent})` : '–', ta?.pts, tb?.pts),
-    cmpRow('Playoff career high', poHighA ? `${poHighA.pts} PTS (${poHighA.date})` : '–', poHighB ? `${poHighB.pts} PTS (${poHighB.date})` : '–', poHighA?.pts, poHighB?.pts),
-    cmpRow('Best estimated impact (1996+)', impactStr(pa.bestImpact), impactStr(pb.bestImpact), pa.bestImpact?.netRating, pb.bestImpact?.netRating),
-    cmpRow('Shot profile & clutch (1996+)', shotStr(shA), shotStr(shB)),
+    cmpRowHtml('Explosions (40+ / 50+ / Triple-Doubles)',
+      regA?.games40 != null ? `${cmpSpan(String(regA.games40), regA.games40, regB?.games40)} / ${cmpSpan(String(regA.games50), regA.games50, regB?.games50)} / ${cmpSpan(String(regA.tripleDoubles), regA.tripleDoubles, regB?.tripleDoubles)}` : '–',
+      regB?.games40 != null ? `${cmpSpan(String(regB.games40), regB.games40, regA?.games40)} / ${cmpSpan(String(regB.games50), regB.games50, regA?.games50)} / ${cmpSpan(String(regB.tripleDoubles), regB.tripleDoubles, regA?.tripleDoubles)}` : '–'),
+    cmpRowHtml('Peak regular season', peakHtml(pa.peakSeason, pb.peakSeason), peakHtml(pb.peakSeason, pa.peakSeason)),
+    cmpRowHtml('Playoffs PPG / RPG / APG (vs Reg)',
+      poA ? `${slashHtml(poA, poB)} (${cmpSpan(`${poA.games} G`, poA.games, poB?.games)}${poDelta(regA, poA) ? ` · ${cmpSpan(poDelta(regA, poA), poDeltaNum(regA, poA), poDeltaNum(regB, poB))}` : ''})` : 'No playoff games',
+      poB ? `${slashHtml(poB, poA)} (${cmpSpan(`${poB.games} G`, poB.games, poA?.games)}${poDelta(regB, poB) ? ` · ${cmpSpan(poDelta(regB, poB), poDeltaNum(regB, poB), poDeltaNum(regA, poA))}` : ''})` : 'No playoff games'),
+    cmpRowHtml('Playoffs TS% & W-L',
+      poA ? `${cmpSpan(pct(poA.tsPct), poA.tsPct, poB?.tsPct)}${poA.wins != null ? ` · ${esc(`${poA.wins}-${poA.losses}`)} (${cmpSpan(`${poA.winPct}%`, poA.winPct, poB?.winPct)})` : ''}` : '–',
+      poB ? `${cmpSpan(pct(poB.tsPct), poB.tsPct, poA?.tsPct)}${poB.wins != null ? ` · ${esc(`${poB.wins}-${poB.losses}`)} (${cmpSpan(`${poB.winPct}%`, poB.winPct, poA?.winPct)})` : ''}` : '–'),
+    cmpRowHtml('Best playoff run (min 8 G)', peakHtml(pa.peakPlayoffs, pb.peakPlayoffs), peakHtml(pb.peakPlayoffs, pa.peakPlayoffs)),
+    cmpRowHtml('Regular-season career high',
+      ta ? `${cmpSpan(`${ta.pts} PTS`, ta.pts, tb?.pts)} (${esc(`${ta.date} vs ${ta.opponent}`)})` : '–',
+      tb ? `${cmpSpan(`${tb.pts} PTS`, tb.pts, ta?.pts)} (${esc(`${tb.date} vs ${tb.opponent}`)})` : '–'),
+    cmpRowHtml('Playoff career high',
+      poHighA ? `${cmpSpan(`${poHighA.pts} PTS`, poHighA.pts, poHighB?.pts)} (${esc(poHighA.date)})` : '–',
+      poHighB ? `${cmpSpan(`${poHighB.pts} PTS`, poHighB.pts, poHighA?.pts)} (${esc(poHighB.date)})` : '–'),
+    cmpRowHtml('Best estimated impact (1996+)', impactHtml(pa.bestImpact, pb.bestImpact), impactHtml(pb.bestImpact, pa.bestImpact)),
+    cmpRowHtml('Shot profile & clutch (1996+)', shotHtml(shA, shB), shotHtml(shB, shA)),
     cmpRow('Accolades & awards', accoladesStr(a, awA), accoladesStr(b, awB)),
     cmpRow('Draft pick', a.draft ? `#${a.draft.pick ?? a.draft.overall} (${a.draft.year}${a.draft.team ? `, ${a.draft.team}` : ''})` : 'Undrafted / N/A', b.draft ? `#${b.draft.pick ?? b.draft.overall} (${b.draft.year}${b.draft.team ? `, ${b.draft.team}` : ''})` : 'Undrafted / N/A'),
-    cmpRow('Listed career earnings', moneyStr(a.salaries), moneyStr(b.salaries), a.salaries?.totalUsd, b.salaries?.totalUsd),
+    cmpRowHtml('Listed career earnings', moneyHtml(a.salaries, b.salaries), moneyHtml(b.salaries, a.salaries)),
   ].join('');
 
   const h2hCards = h2hList.length
