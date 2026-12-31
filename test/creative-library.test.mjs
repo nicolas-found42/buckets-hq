@@ -54,3 +54,15 @@ test('only indexed local references can be viewed and ratings never turn them in
   rateReference({...rating,selected:false});
   assert.deepEqual(referenceAdvice(topic,'concept'),advice);
 });
+
+import { scoringLeads, investigate, conceptRoutes } from '../lib/story-discovery.mjs';
+test('only reconciled finals generate a scoring contrast and three investigation routes',()=>{
+  const game={final:true,id:42,home:{abbr:'A',score:100},away:{abbr:'B',score:109},
+    players:[{team:'A',name:'A One',pts:53},{team:'A',name:'A Two',pts:47}]};
+  const [lead]=scoringLeads([game]);
+  assert.match(lead.line,/53 points.*47 in a loss/);
+  const story=investigate({title:lead.line},[]);
+  assert.equal(story.mechanism,'reversal');
+  assert.equal(new Set(conceptRoutes(story).map(x=>x.shape)).size,3);
+  assert.deepEqual(scoringLeads([{...game,final:false},{...game,players:game.players.slice(1)}]),[]);
+});
