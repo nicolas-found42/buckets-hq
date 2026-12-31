@@ -104,7 +104,10 @@ test('each genre suggests an existing series family and an eligible look', async
     assert.equal(brief.intent.treatment, treatment);
     const {fields} = await import('../lib/editorial-brief.mjs');
     await assert.rejects(tools.directions.run({options:[fields,fields,fields]}),/same mechanism/);
-    await tools.directions.run({ options: [fields, {...fields,mechanism:'A witness'}, {...fields,mechanism:'Numerical reversal'}] });
+    await assert.rejects(tools.directions.run({options:[fields,{...fields,mechanism:'A witness'},{...fields,mechanism:'Numerical reversal'}]}),/same mechanism/);
+    await tools.directions.run({ options: [fields,
+      {...fields,mechanism:'A witness',discovery:'The referee saw the timeout signal',visual:'The hand signal'},
+      {...fields,mechanism:'Numerical reversal',discovery:'The losing bench scored more',visual:'Two score columns'}] });
     await assert.rejects(tools.storyboard.run({direction:'A', slides:['cover','story']}),/editorial brief/);
     const plan = JSON.parse((await tools.storyboard.run({ brief:fields, direction: 'A', slides: ['cover', 'story'] }))[0].text);
     assert.ok(plan.looks.some(x => x.look === f.look), treatment);
@@ -152,7 +155,12 @@ test('preliminary checks batch per publisher page, preserve order and charge no 
 });
 
 test('a checked export needs room for another full review before a discretionary redesign', async () => {
-  const { data, canReviewAgain } = await production({ idea: { title: 'One more dunk' } });
+  const { data, canReviewAgain, canCompare } = await production({ idea: { title: 'One more dunk' } });
+  data.usage.requests=14;
+  assert.equal(canCompare(),false);
+  assert.equal(canReviewAgain(),true);
+  data.usage.requests=24;
+  assert.equal(canReviewAgain(),false);
   data.revisions.push({ reviewRequests: 7 });
   data.usage.requests = 17;
   assert.ok(canReviewAgain());

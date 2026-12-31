@@ -91,3 +91,20 @@ test('genre feedback needs distinct decisions and separates editing from disappr
   assert.match(voiceFor('Wrong Number'),/deadpan/);
   assert.equal(captionNotes('The joke is the clock froze',{slides:['clock']},'meme').length,1);
 });
+
+import { audit } from '../tools/creative-benchmark.mjs';
+test('experimental report carries failures, distinct votes, cost and uncertainty through the denominator',async()=>{
+  const assignments=[{id:'a',expected:'draft',genre:'meme'},{id:'b',expected:'hold',genre:'history'}];
+  const ok={id:'a',writer:'w',model:'m',date:'d',limits:'x',evidence:'v',assets:'files',outcome:'draft',requests:2,dollars:1,editing:1,seconds:5,
+    supported:true,retained:true,reveal:true,media:true,wouldUse:true};
+  const hold={...ok,id:'b',outcome:'hold'};
+  const runs=[[ok,hold],[{...ok,preference:'after',facets:{cover:'tie',humor:'after'}},{...hold,outcome:'error'}]];
+  const report=await audit({assignments,runs});
+  assert.equal(report.axes.cover.preference,null);
+  assert.equal(report.candidate.failures,1);
+  assert.equal(report.axes.humor.votes.after,1);
+  assert.equal(report.candidate.perUsable.requests,4);
+  assert.ok(report.axes.overall.interval[0]<.5 && report.risks.length);
+  runs[1][1].facets={cover:'before'};
+  await assert.rejects(audit({assignments,runs}),/Invalid cover/);
+});

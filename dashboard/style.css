@@ -1023,3 +1023,7 @@ details[open] > summary { margin-bottom: 8px; }
 .reference-votes button[aria-pressed=true] {background:#195dc0;color:white;border-color:#093b89}
 #reference-filter {flex-wrap:wrap}
 #reference-filter input {min-width:min(100%,250px)}
+.blind-covers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.blind-covers img {width:100%;max-width:360px;display:block}
+#blind-story .outgoing img,#blind-story .outgoing video {width:min(360px,80vw);height:auto;max-height:none!important;flex-shrink:0}
+#blind-story .row,#blind-final .row {flex-wrap:wrap;margin:10px 0}
