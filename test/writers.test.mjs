@@ -283,9 +283,32 @@ test('dashboard writer-model picker syncs models on writer change and preserves 
   };
   globalThis.fetch = async () => new Response(JSON.stringify(catalogPayload), { status: 200, headers: { 'content-type': 'application/json' } });
 
-  const { wireWriterModel, rememberWriter } = await import('../dashboard/writers.js');
+  const { wireWriterModel, rememberWriter, retryModelFor, savedModel, savedWriter } = await import('../dashboard/writers.js');
   rememberWriter('codex', 'gpt-6.2-sol');
   rememberWriter('opencode-go', 'opencode-go/glm-5.4');
+
+  // Retry restores requestedModel/model only when the retry writer is still selected.
+  const goRetry = { writer: 'opencode-go', requestedModel: 'opencode-go/glm-5.4', model: 'opencode-go/glm-5.4' };
+  const fallbackPick = savedWriter(goRetry.writer, ['codex', 'claude']);
+  assert.equal(fallbackPick, 'codex');
+  assert.equal(retryModelFor(goRetry, fallbackPick), '');
+  assert.equal(retryModelFor(goRetry, fallbackPick) || savedModel(fallbackPick), 'gpt-6.2-sol');
+  assert.equal(retryModelFor(goRetry, 'opencode-go'), 'opencode-go/glm-5.4');
+  assert.equal(retryModelFor({ writer: 'codex', model: 'provider default' }, 'codex'), '');
+  assert.equal(retryModelFor({ writer: 'codex', model: 'gpt-6.3-astra' }, 'codex'), 'gpt-6.3-astra');
+
+  // Wiring the picker with the fallback writer never injects the removed writer's model.
+  const fbW = new FakeSelect(), fbM = new FakeSelect();
+  const { ready: rFallback } = wireWriterModel(fbW, fbM, {
+    initialWriter: fallbackPick,
+    initialModel: retryModelFor(goRetry, fallbackPick) || savedModel(fallbackPick),
+    available: ['codex', 'claude'],
+    disableMissing: true,
+  });
+  await rFallback;
+  assert.equal(fbW.value, 'codex');
+  assert.equal(fbM.value, 'gpt-6.2-sol');
+  assert.equal(fbM.options.some(o => o.value === 'opencode-go/glm-5.4'), false);
 
   const wSel = new FakeSelect(), mSel = new FakeSelect();
   const { ready } = wireWriterModel(wSel, mSel, { initialWriter: 'codex', initialModel: 'gpt-6.2-sol', disableMissing: true });

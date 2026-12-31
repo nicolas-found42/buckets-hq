@@ -2,7 +2,7 @@ import { progressPage, showProgress, tick } from './progress.js';
 import { spending, generationExtras } from './creation.js';
 // The server owns the generation queue. Closing a view only stops displaying it.
 import { $, $$, esc, api, act, toast, dialog, formData, reload, draw, leaving, live, day } from './app.js';
-import { rememberWriter, savedModel, savedWriter, wireWriterModel, writerName } from './writers.js';
+import { rememberWriter, retryModelFor, savedModel, savedWriter, wireWriterModel, writerName } from './writers.js';
 import { nextDay, slots } from '/studio/when.mjs';
 let job = { waiting: [], recent: [] }, checking = Promise.resolve();
 export const generationCount = () => job.waiting.length + Number(!!job.running);
@@ -128,8 +128,7 @@ export async function makePost(idea, date, post, retry) {
   if (!job.available) await check();
   const S = live(), can = job.available || [];
   const pick = savedWriter(retry?.writer || post?.writer, can);
-  const retryModel = retry?.requestedModel || (retry?.writer === pick && retry?.model && retry.model !== 'provider default' ? retry.model : '');
-  const initialModel = retryModel || savedModel(pick);
+  const initialModel = retryModelFor(retry, pick) || savedModel(pick);
   const planned = date ? (date < S.today ? S.today : date) : slots(S.posts, S.config, Date.now() + 36e5, 14).find(s => !s.post)?.date || nextDay(S.today);
   const help = post ? `Your current draft stays in Studio. Leave the feedback blank to start fresh from ${post.idea || post.originalIdea ? 'the original idea' : 'this draft’s title and subject'}. Nothing is posted.` : 'It looks up the facts, finds a photo and makes the slides. You get a draft in Studio. Nothing is posted.';
   const feedback = `<textarea name="note" rows="3" maxlength="1000" ${post ? 'autofocus' : ''} placeholder="${post ? 'The cover gives away the ending. Save the reveal for the last slide.' : 'Make it funnier. Use a clip.'}">${esc(retry?.feedback)}</textarea>`;

@@ -23,8 +23,8 @@ const db = new DatabaseSync(root + '/data/hq.sqlite');
 db.exec('PRAGMA busy_timeout = 10000;');
 const job = JSON.parse(db.prepare("SELECT value FROM kv_store WHERE key = 'writing_progress'").get().value);
 const prompt = fs.readFileSync(0, 'utf8');
-fs.writeFileSync(root + '/' + job.key, prompt);
 fs.writeFileSync(root + '/args-' + job.key, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), model: job.model }));
+fs.writeFileSync(root + '/' + job.key, prompt);
 const timer = setInterval(() => {
   if (!fs.existsSync(root + '/release-' + job.key)) return;
   clearInterval(timer);
@@ -422,20 +422,22 @@ test('antigravity and opencode-go queue, run with selected models, expose /api/w
   assert.equal(a.model, 'gemini-4-neon-xhigh');
   assert.equal(b.model, 'opencode-go/glm-5.4');
 
-  const agyStdin = JSON.parse(await prompt(a.key));
-  assert.equal(agyStdin.event, 'user');
-  assert.match(agyStdin.message.content, /Antigravity test/);
-  const agyArgs = JSON.parse(readFileSync(root + '/args-' + a.key, 'utf8'));
-  assert.equal(agyArgs.model, 'gemini-4-neon-xhigh');
-  assert.ok(agyArgs.argv.includes('--model') && agyArgs.argv.includes('gemini-4-neon-xhigh'));
-  release(a.key);
+  try {
+    const agyStdin = JSON.parse(await prompt(a.key));
+    assert.equal(agyStdin.event, 'user');
+    assert.match(agyStdin.message.content, /Antigravity test/);
+    const agyArgs = JSON.parse(readFileSync(root + '/args-' + a.key, 'utf8'));
+    assert.equal(agyArgs.model, 'gemini-4-neon-xhigh');
+    assert.ok(agyArgs.argv.includes('--model') && agyArgs.argv.includes('gemini-4-neon-xhigh'));
+  } finally { release(a.key); }
 
-  const ocPrompt = await prompt(b.key);
-  assert.match(ocPrompt, /OpenCode Go test/);
-  const ocArgs = JSON.parse(readFileSync(root + '/args-' + b.key, 'utf8'));
-  assert.equal(ocArgs.model, 'opencode-go/glm-5.4');
-  assert.ok(ocArgs.argv.includes('--model') && ocArgs.argv.includes('opencode-go/glm-5.4'));
-  release(b.key);
+  try {
+    const ocPrompt = await prompt(b.key);
+    assert.match(ocPrompt, /OpenCode Go test/);
+    const ocArgs = JSON.parse(readFileSync(root + '/args-' + b.key, 'utf8'));
+    assert.equal(ocArgs.model, 'opencode-go/glm-5.4');
+    assert.ok(ocArgs.argv.includes('--model') && ocArgs.argv.includes('opencode-go/glm-5.4'));
+  } finally { release(b.key); }
   await until(j => !j.running);
 
   // Switching writer on a waiting job clears an incompatible model unless a new model is provided.

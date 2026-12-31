@@ -76,6 +76,12 @@ export function savedWriter(preferred, available) {
   return available?.[0] || 'codex';
 }
 
+export function retryModelFor(retry, writer) {
+  if (!retry || !writer || retry.writer !== writer) return '';
+  if (retry.requestedModel) return retry.requestedModel;
+  return retry.model && retry.model !== 'provider default' ? retry.model : '';
+}
+
 function shortModelLabel(writer, model) {
   if (!model) return '';
   return writer === 'opencode-go' ? model.replace(/^opencode-go\//, '') : model;
