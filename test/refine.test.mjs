@@ -311,3 +311,21 @@ test('an unrated search result stays visible but is never saved as a graded link
   assert.doesNotMatch(result.body, /example.com|Reported claim/);
   assert.equal(result.sources.length, 0);
 });
+
+test('propose accepts antigravity and opencode-go and forwards normalized model', async t => {
+  jev(t);
+  const seen = [];
+  await propose({ ...input, writer: 'antigravity', model: 'gemini-4-neon-xhigh' }, {
+    retrieve,
+    write: async (_idea, _records, writer, ctx) => { seen.push({ writer, model: ctx.model }); return pitch; },
+  });
+  await propose({ ...input, writer: 'opencode-go', model: 'glm-5.4' }, {
+    retrieve,
+    write: async (_idea, _records, writer, ctx) => { seen.push({ writer, model: ctx.model }); return pitch; },
+  });
+  assert.deepEqual(seen, [
+    { writer: 'antigravity', model: 'gemini-4-neon-xhigh' },
+    { writer: 'opencode-go', model: 'opencode-go/glm-5.4' },
+  ]);
+  await assert.rejects(propose({ ...input, writer: 'opencode-go', model: 'anthropic/claude-opus-5-5' }, { retrieve, write: assert.fail }), { code: 400 });
+});

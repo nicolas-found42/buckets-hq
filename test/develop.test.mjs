@@ -48,6 +48,21 @@ test('format survives development, targeted edits, and queue admission without a
   assert.deepEqual(ig.published, []);
 });
 
+test('developIdea forwards antigravity, opencode-go and explicit model to refine and enqueue', async () => {
+  const seed = await store.addIdea({ title: 'Watch the weak-side tag' });
+  const seenRefine = [], seenEnqueue = [];
+  const res = await developIdea({ id: seed.id, updated: seed.updated, writer: 'opencode-go', model: 'glm-5.4', genre: 'comparison', date: '2099-01-01', draft: true }, {
+    refine: async input => { seenRefine.push(input); return pitch; },
+    enqueue: async job => { seenEnqueue.push(job); return { key: 'go-job' }; },
+  });
+  assert.equal(res.applied, true);
+  assert.equal(seenRefine[0].writer, 'opencode-go');
+  assert.equal(seenRefine[0].model, 'opencode-go/glm-5.4');
+  assert.equal(seenEnqueue[0].writer, 'opencode-go');
+  assert.equal(seenEnqueue[0].model, 'opencode-go/glm-5.4');
+  await assert.rejects(developIdea({ id: res.idea.id, updated: res.idea.updated, writer: 'opencode-go', model: 'anthropic/claude-opus-5-5', genre: 'comparison', date: '2099-01-01' }, { refine: assert.fail }), /OpenCode Go/);
+});
+
 test('unverified suggestions, intervening edits and in-flight jobs cannot replace an idea', async () => {
   const seed = await store.addIdea({ title: 'Who can switch?' });
   const draft = { ...request(seed), draft: true };

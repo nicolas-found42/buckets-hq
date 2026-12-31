@@ -1,4 +1,5 @@
 import { $, $$, api, esc, href, act, dialog, formData, live, reload, toast } from './app.js';
+import { wireWriterModel } from './writers.js';
 import { exported, slideStrip } from './plan.js';
 
 const money = (n, digits = 2) => Number.isFinite(n) ? '$' + n.toFixed(digits) : 'Unavailable';
@@ -25,18 +26,29 @@ export function generationExtras() {
   refresh();
   $('#limits').onclick = b => act(b.currentTarget, async () => {
     const s = await api('creation-settings');
-    dialog('Creation settings', `<form id="limits-form"><label>Daily writer<select name="dailyWriter"><option value="">Choose before running</option><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
-      <p>Manual requests always use the writer you choose for that draft.</p>
+    dialog('Creation settings', `<form id="limits-form"><div class="row writer-row"><label>Daily writer<select name="dailyWriter"></select></label><label>Daily model<select name="dailyModel"></select></label></div>
+      <p>Manual requests always use the writer and model you choose for that draft.</p>
       <label>Maximum Jev requests per draft, recheck or wording fix<input required type="number" min="0" max="100" name="jevRequests" value="${s.jevRequests}"></label>
       <label>Stop after this much OpenRouter spend ($)<input type="number" required min="0" max="10" step=".01" name="jevDollars" value="${s.jevDollars}"></label>
       <p class="small">Limits apply between calls. The last call can cross the dollar amount. Automatic fixes share the draft allowance. Zero turns off Jev for drafts and rechecks. News, refinement and reference grading have separate usage.</p><button class="main">Save settings</button></form>`, d => {
       const form = $('#limits-form', d);
-      form.elements.dailyWriter.value = s.dailyWriter;
+      wireWriterModel(form.elements.dailyWriter, form.elements.dailyModel, {
+        initialWriter: s.dailyWriter || '',
+        initialModel: s.dailyModel || '',
+        includeBlank: true,
+        blankLabel: 'Choose before running',
+        rememberPerWriter: false,
+      });
       form.onsubmit = e => {
         e.preventDefault();
         act($('button', form), async () => {
           const v = formData(form);
-          await api('creation-settings', { dailyWriter: v.dailyWriter, jevRequests: +v.jevRequests, jevDollars: +v.jevDollars });
+          await api('creation-settings', {
+            dailyWriter: v.dailyWriter,
+            dailyModel: v.dailyWriter ? (v.dailyModel || '') : '',
+            jevRequests: +v.jevRequests,
+            jevDollars: +v.jevDollars,
+          });
           d.close(); toast('Creation settings saved');
         });
       };

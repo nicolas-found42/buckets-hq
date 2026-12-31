@@ -1,4 +1,5 @@
 import { $, api, dialog, draw, esc, formData, live, reload, toast } from './app.js';
+import { rememberWriter, savedModel, savedWriter, wireWriterModel } from './writers.js';
 import { GENRES, MEDIA, choicesFor, genreFor } from '/studio/genres.mjs';
 import { PILLARS } from '/studio/templates.mjs';
 import { slots, nextDay } from '/studio/when.mjs';
@@ -30,7 +31,8 @@ export function compose({ draft = false, saved, manual } = {}) {
   const S = live();
   const planned = slots(S.posts, S.config, Date.now() + 36e5, 14).find(s => !s.post)?.date || nextDay(S.today);
   const open = S.ideas.filter(i => ['new', 'developing'].includes(i.status));
-  const writer = localStorage.getItem('writer') === 'claude' ? 'claude' : 'codex';
+  const writer = savedWriter();
+  const model = savedModel(writer);
   const initial = choicesFor(saved);
   const series = [...seriesFamily.keys()];
   if (initial.series && !seriesFamily.has(initial.series)) series.push(initial.series);
@@ -48,7 +50,8 @@ export function compose({ draft = false, saved, manual } = {}) {
       <fieldset>
         ${saved ? '' : '<label>What’s the story?<textarea name="title" placeholder="How did the defense lose Curry before he even got the ball?" autofocus rows="2" required maxlength="500"></textarea></label>'}
         <div class="row"><label>Genre<select name="genre" required><option value="" disabled${initial.genre ? '' : ' selected'}>Choose a genre</option>${options(GENRES, initial.genre)}</select></label>
-          <label>Writer<select name="writer"><option value="codex">Codex</option><option value="claude">Claude</option></select></label></div>
+          <label>Writer<select name="writer"></select></label>
+          <label>Model<select name="model"></select></label></div>
         <p class="quiet" id="direction"></p>
         <div id="pitch">${saved ? pitch(saved) : ''}</div>
         <label id="change" ${saved ? '' : 'hidden'}>What should change? <span class="quiet">(optional)</span>
@@ -71,7 +74,7 @@ export function compose({ draft = false, saved, manual } = {}) {
   const form = $('#compose', d), fields = $('fieldset', form), status = $('#compose-note', form);
   const { genre, mediaMode, ask, title } = form.elements;
   let idea = saved, changed = false, needsResearch = false;
-  form.elements.writer.value = writer;
+  wireWriterModel(form.elements.writer, form.elements.model, { initialWriter: writer, initialModel: model });
   function update() {
     $('#direction', form).textContent = genreFor(genre.value)?.hint || 'Pick the angle. HQ will find photos, clips or both.';
     $('#media-hint', form).textContent = MEDIA[mediaMode.value].brief;
@@ -100,7 +103,7 @@ export function compose({ draft = false, saved, manual } = {}) {
     if (!idea && !values.title.trim()) { status.textContent = 'Enter a sentence first.'; title.focus(); return; }
     const choices = { genre: values.genre, theme: values.theme.trim(), mediaMode: values.mediaMode, series: values.series };
     fields.disabled = true;
-    localStorage.setItem('writer', values.writer);
+    rememberWriter(values.writer, values.model || '');
     try {
       if (!idea) {
         status.textContent = 'Saving the idea…';
@@ -120,7 +123,7 @@ export function compose({ draft = false, saved, manual } = {}) {
         }
       }
       const make = action === 'draft';
-      const request = { id: idea.id, date: values.date, writer: values.writer };
+      const request = { id: idea.id, date: values.date, writer: values.writer, ...(values.model && { model: values.model }) };
       let job;
       const prior = choicesFor(idea);
       const unchanged = Object.keys(choices).every(k => prior[k] === choices[k]);

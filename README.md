@@ -143,7 +143,7 @@ Choose **Saved for later** or **Trash** in Studio and press **Restore draft** to
 
 ## Refine an idea
 
-Choose **New idea** and type a sentence. Pick a genre and a writer. **Develop idea** saves the sentence before research begins. HQ looks for relevant reporting, player and team records, and available media. Open **Research & notes** to see the reasoning and gaps. **Save only** skips research. Open **Theme, series, media & date** for optional controls.
+Choose **New idea** and type a sentence. Pick a genre, a writer and an optional model. **Develop idea** saves the sentence before research begins. HQ looks for relevant reporting, player and team records, and available media. Open **Research & notes** to see the reasoning and gaps. **Save only** skips research. Open **Theme, series, media & date** for optional controls.
 
 Pick **Develop** on a saved idea to revisit it. Press **Regenerate idea** for another angle, or type a specific request in **What should change?** and press **Apply edit**. HQ keeps the original sentence and starting notes. A failed writer call leaves the last saved idea in place. A pitch that fails the grounding or fidelity check stays a suggestion and stops before drafting. A warning about sparse coverage can still go to the draft writer for further reporting.
 
@@ -161,7 +161,7 @@ HQ remembers accepted publishers and articles in SQLite. It searches previously 
 
 Quick Check searches open ideas and posts for the 16 closest comparisons. Refinement prioritizes articles linked in your note and checks the full current video feed for clips, even when view counts are missing. Rumors, video and podcast titles, and popularity signals can suggest an angle but stay out of numbered evidence. Player-specific suggestions require a player match. An explicit selection takes priority. Game dates and opponents help rank clips and exclude conflicting matchups. An upload date alone cannot establish when footage was recorded. Check media rights before use.
 
-For a manual preview, open **Enter details and series manually** or expand a saved idea on **Ideas**. Pick Claude or Codex and press **Refine idea** to preview a title, an angle, supporting details and questions to check. Jev grades each match as strong, weak or unrelated. **Research leads** shows up to six useful follow-ups, including weak matches. A strong match measures relevance only. Expand **Sources** to inspect the records behind numbered facts. **Use suggestion** fills both fields and keeps graded links separately labeled as unverified leads when space allows. You can undo it immediately or edit before saving. Leaving the page discards the preview. Manual previews never start a post.
+For a manual preview, open **Enter details and series manually** or expand a saved idea on **Ideas**. Pick Codex, Claude, Antigravity or OpenCode Go (and optionally a model) and press **Refine idea** to preview a title, an angle, supporting details and questions to check. Jev grades each match as strong, weak or unrelated. **Research leads** shows up to six useful follow-ups, including weak matches. A strong match measures relevance only. Expand **Sources** to inspect the records behind numbered facts. **Use suggestion** fills both fields and keeps graded links separately labeled as unverified leads when space allows. You can undo it immediately or edit before saving. Leaving the page discards the preview. Manual previews never start a post.
 
 This sends your note and selected public basketball records to the writer you chose and to Jev. Jev uses `OPENROUTER_API_KEY` to rank matches and check citations. If Jev is unavailable, you get a warning and an unchecked pitch without cited facts. Jersey questions can also trigger ESPN team and game lookups. Check the sources before posting.
 
@@ -169,7 +169,7 @@ This sends your note and selected public basketball records to the writer you ch
 
 On **Today**, choose **Make a post**. Enter a sentence, choose a genre and press **Make draft**. HQ saves and develops the idea, then sends the pitch to **Generation**. For a pitch you already developed, **Make draft** reuses it unless you changed the genre, theme, series or media, or requested an edit. The suggested date is the next open day with a slot. Adjust it under **Theme, series, media & date**. This plans a draft. Only you can approve it, choose a posting time or publish. Reopen the activity to see the latest post status and its Instagram link when available.
 
-On **Ideas**, filter by genre or series family and press **Make a post** beside a saved idea. Pick Claude or Codex, adjust the date and add a note if you like. Choose the media mix under **Theme, series, media & date**. It looks up the facts, checks them against the pages it read, finds photos or clips, makes the slides and looks at each one. That takes a few minutes. Don't quit Buckets HQ until it's done.
+On **Ideas**, filter by genre or series family and press **Make a post** beside a saved idea. Pick Codex, Claude, Antigravity or OpenCode Go, optionally choose a model, adjust the date and add a note if you like. Choose the media mix under **Theme, series, media & date**. It looks up the facts, checks them against the pages it read, finds photos or clips, makes the slides and looks at each one. That takes a few minutes. Don't quit Buckets HQ until it's done.
 
 The draft shows up in Studio. The idea stays linked under **Developing** until you choose **Mark idea used** in Draft review. That choice has no effect on publication. Today counts two versions of one idea once and reports missing slots separately from drafts that need attention. If the facts don't hold up, you get the reason instead and the idea stays open. It makes one post at a time, and it can't publish, open your files or use the terminal.
 
@@ -187,7 +187,7 @@ Open **Generation** to see the active request, waiting drafts and the last 30 re
 
 In **Studio**, open an unscheduled draft and press **Regenerate**. Explain what to change and the writer gets the saved draft and your feedback. Leave it blank for a fresh take on the original idea. New drafts remember that idea. Older ones use the linked idea as it is now, or the title and subject if they never had one. Each version is a separate draft. You can review both before you decide which to approve.
 
-Claude and Codex use the accounts and models you're signed in with on this Mac, so each post counts toward that plan's limit.
+Codex, Claude, Antigravity and OpenCode Go use the accounts and models you're signed in with on this Mac, so each post counts toward that plan's limit.
 
 Press the star on ideas you want soon. The daily drafts use those first.
 
@@ -197,7 +197,7 @@ When Jev has graded the export, expand **Editorial estimate** in Generation. The
 
 Reference studies and downloaded media are local to each installation.
 
-**Generation → Creation settings** selects the daily writer. It starts with Claude to preserve the daily routine. The planner queues saved ideas through [`node hq.mjs generate <idea-id>`](docs/cli.md#generate) while the dashboard runs. An explicit `claude` or `codex` argument selects the writer for that request. Change a waiting request with **Use Claude** or **Use Codex**. Active work stays with the selected provider. After a limit error, use **Try again** and select the other writer. If a draft was already saved, use **Regenerate** instead.
+**Generation → Creation settings** selects the daily writer and optional daily model. It starts with Claude to preserve the daily routine. The planner queues saved ideas through [`node hq.mjs generate <idea-id>`](docs/cli.md#generate) while the dashboard runs. Explicit writer (`codex`, `claude`, `antigravity` or `opencode-go`) and model arguments select them for that request. Change a waiting request with the **Use …** buttons. Active work stays with the selected provider. After a limit error, use **Try again** and select another writer. If a draft was already saved, use **Regenerate** instead.
 
 Each writer gets the same research, hook comparison, storyboard, image inspection, caption and tag review, final evidence check and export review. A draft gets up to two revisions. HQ groups preliminary fact checks by source. When the remaining Jev allowance is smaller than the last review, it keeps a fact-checked draft for you instead of requesting another redesign. In Studio, **Draft review** groups the wording by what to do next.
 

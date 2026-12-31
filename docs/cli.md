@@ -70,7 +70,7 @@ The `plan.coverage` rows show the target, drafted, ready and missing counts for 
 
 ### generate
 
-`generate <idea-id> [claude|codex]` submits an [idea](README.md#ideas-and-posts) to the running dashboard. It requires an unfinished daily run and a writer, defaulting to the daily choice. The returned job identifies a request. Check Generation for completion.
+`generate <idea-id> [writer] [model]` submits an [idea](README.md#ideas-and-posts) to the running dashboard. It requires an unfinished daily run and a writer (`codex`, `claude`, `antigravity` or `opencode-go`), defaulting to the daily choice and optional daily model. The returned job identifies a request. Check Generation for completion.
 
 ### decide
 

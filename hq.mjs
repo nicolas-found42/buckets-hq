@@ -2,6 +2,7 @@
 import { dailyPlan } from './lib/daily-plan.mjs';
 import { listAssets as dailyAssets } from './lib/assets.mjs';
 import { settings } from './lib/creation-settings.mjs';
+import { isWriter } from './lib/writers.mjs';
 // Command line for the HQ. The dashboard's buttons call the same code.
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomInt } from 'node:crypto';
@@ -22,7 +23,7 @@ const HELP = `node hq.mjs <command>
   ingest                    pull scores, box scores, headlines, injuries, moves and trends
   brief                     everything needed to plan today's posts
   daily start               note that the daily run has started
-  generate <id> <writer>    queue a daily idea in the open app with claude or codex
+  generate <id> [writer] [model]  queue a daily idea with codex, claude, antigravity or opencode-go
   daily done [file|-]       note what it made: {"missing":["..."],"problems":["..."]}
   add-post [file|-]         save a post from JSON, always as a draft
   render <id|date|all>      export slides (01.jpg, 02.mp4, caption.txt)
@@ -59,7 +60,8 @@ const commands = {
     const { timezone, positioning, dailyMix } = await config(), { queue } = await import('./lib/queue.mjs'), q = await queue(), { onThisDay } = await import('./lib/history.mjs'), now = today(timezone), last = today(timezone, -1);
     const [g, n, l, t] = [['games', last], ['news', now], ['league', now], ['trends', now]].map(([d, x]) => getSnapshot(d, x, {}));
     const posts = await listPosts(), { listIdeas } = await import('./lib/store.mjs'), { summarise } = await import('./lib/analytics.mjs');
-    print({ dailyWriter: (await settings()).dailyWriter, today: now, positioning, dailyMix, plan: dailyPlan(dailyMix, posts, now, await dailyAssets()), series: seriesUse(posts), games: (g.games || []).map(x => `${x.away.name} ${x.away.score}, ${x.home.name} ${x.home.score}. ${x.recap}`), fuel: g.fuel, trending: (t.topics || []).slice(0, 15).map(x => ({ name: x.name, stories: x.stories, outlets: x.sources.length, before: x.before, sample: x.sample })), searches: t.searches,
+    const s = await settings();
+    print({ dailyWriter: s.dailyWriter, dailyModel: s.dailyModel, today: now, positioning, dailyMix, plan: dailyPlan(dailyMix, posts, now, await dailyAssets()), series: seriesUse(posts), games: (g.games || []).map(x => `${x.away.name} ${x.away.score}, ${x.home.name} ${x.home.score}. ${x.recap}`), fuel: g.fuel, trending: (t.topics || []).slice(0, 15).map(x => ({ name: x.name, stories: x.stories, outlets: x.sources.length, before: x.before, sample: x.sample })), searches: t.searches,
       videos: t.videos?.slice(0, 5), wikipedia: t.wikipedia?.slice(0, 5), social: t.social,
       leads: newsLeads(n.items || []).slice(0, 20).map(({ title, source, url, published, topic, credit, byline }) => ({ title, source, url, published, topic, credit, byline })),
       socialLeads: (n.items || []).filter(i => socialLead(i)).slice(0, 12)
@@ -74,11 +76,13 @@ const commands = {
   generate: async () => {
     const { port, timezone } = await config(), date = today(timezone);
     const run = await (await import('./lib/daily.mjs')).receipt(date);
-    const writer = args[1] || (await settings()).dailyWriter;
-    if (!run || run.finishedAt || !['claude','codex'].includes(writer)) throw Error('Start a daily run, then provide an idea ID and claude or codex.');
+    const s = await settings();
+    const writer = args[1] || s.dailyWriter;
+    const model = args[2] !== undefined ? args[2] : (writer === s.dailyWriter ? (s.dailyModel || '') : '');
+    if (!run || run.finishedAt || !isWriter(writer)) throw Error('Start a daily run, then provide an idea ID and a writer (codex, claude, antigravity or opencode-go).');
     const origin = 'http://127.0.0.1:' + (process.env.PORT || port || 4110);
     const r = await fetch(origin + '/api/write', { method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: args[0], writer, date, daily: run.startedAt }) });
+      body: JSON.stringify({ id: args[0], writer, ...(model && { model }), date, daily: run.startedAt }) });
     const result = await r.json();
     if (!r.ok) throw Error(result.error);
     print(result);
