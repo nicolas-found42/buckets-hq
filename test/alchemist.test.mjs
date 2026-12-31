@@ -256,6 +256,48 @@ test('Story Alchemist handles unknown player/team gracefully, rotates Surprise r
   }
 });
 
+test('Story Alchemist restricts prompt-seeded entity pools to the selected lens categories', async () => {
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  try {
+    const calls = [];
+    setWarehouseRunner(async (action, params) => {
+      if (action === 'status') return { available: true };
+      if (action === 'alchemist_mine') {
+        calls.push(params);
+        return {
+          supported: true,
+          filtered: Boolean(params.player),
+          categories: {
+            salaries: [
+              { season: '2025', player: params.player || 'Stephen Curry', team: 'LAL', salary: 48728845 },
+            ],
+            top_scoring: [
+              { date: '2014-03-03', seasonType: 'Regular', player: 'LeBron James', team: 'MIA', opponent: 'CHA', matchup: 'MIA vs CHA', pts: 61, reb: 7, ast: 4 },
+            ],
+          },
+        };
+      }
+      return { rows: [] };
+    });
+
+    const res = await mineVaultStories({
+      lens: 'salaries',
+      prompt: 'LeBron James biggest contracts',
+      day: '',
+      limit: 4,
+      useBref: false,
+    });
+    assert.equal(calls.length, 2, 'runs base query plus prompt-seeded player query');
+    assert.deepEqual(calls[0].categories, ['salaries']);
+    assert.deepEqual(calls[1].categories, ['salaries'], 'prompt-seeded query stays strictly inside selected lens');
+    assert.equal(calls[1].player, 'LeBron James');
+    assert.ok(res.pitches.every(p => p.sourceCategory === 'salaries'), 'never leaks top_scoring into salaries lens');
+  } finally {
+    if (prevKey !== undefined) process.env.OPENROUTER_API_KEY = prevKey;
+  }
+});
+
 test('Story Alchemist HTTP routes validate inputs and track dismiss, save, and reset', async t => {
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');

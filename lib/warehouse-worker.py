@@ -2970,15 +2970,27 @@ def _act_alchemist_mine(con, real: str, params: dict) -> dict:
             t_sql, t_args = ("(g.home_team_id = ? OR g.away_team_id = ?)", [team_id, team_id]) if team_id is not None else ("1=1", [])
             rows = con.execute(
                 f"""
-                SELECT g.arena_name, COALESCE(NULLIF(g.arena_city, ''), '') AS city,
-                       max(NULLIF(g.arena_state, '')) AS state, count(*) AS games,
-                       min(strftime(g.game_date, '%Y-%m-%d')), max(strftime(g.game_date, '%Y-%m-%d'))
-                FROM core.dim_game g
-                WHERE g.arena_name IS NOT NULL AND g.arena_name <> ''
-                  AND {st_sql} AND {yr_sql} AND {t_sql}
-                GROUP BY 1, 2
-                HAVING count(*) BETWEEN 1 AND 8
-                ORDER BY games ASC, max(g.game_date) DESC
+                WITH lifetime AS (
+                    SELECT g.arena_name, COALESCE(NULLIF(g.arena_city, ''), '') AS city,
+                           max(NULLIF(g.arena_state, '')) AS state, count(*) AS games,
+                           min(strftime(g.game_date, '%Y-%m-%d')) AS first_d,
+                           max(strftime(g.game_date, '%Y-%m-%d')) AS last_d,
+                           max(g.game_date) AS max_d
+                    FROM core.dim_game g
+                    WHERE g.arena_name IS NOT NULL AND g.arena_name <> ''
+                      AND g.season_type IN ('Regular', 'Playoffs')
+                    GROUP BY 1, 2
+                    HAVING count(*) BETWEEN 1 AND 8
+                )
+                SELECT l.arena_name, l.city, l.state, l.games, l.first_d, l.last_d
+                FROM lifetime l
+                WHERE EXISTS (
+                    SELECT 1 FROM core.dim_game g
+                    WHERE g.arena_name = l.arena_name
+                      AND COALESCE(NULLIF(g.arena_city, ''), '') = l.city
+                      AND {st_sql} AND {yr_sql} AND {t_sql}
+                )
+                ORDER BY l.games ASC, l.max_d DESC
                 LIMIT ? OFFSET ?
                 """,
                 [*st_list, *yr_args, *t_args, per_cat, cat_off],
