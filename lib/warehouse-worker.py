@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-from player_ledger import player_ledger
+from player_ledger import player_ledger, scoring_evidence
 
 BREF_ORIGIN = "https://www.basketball-reference.com"
 BREF_AGENT = "BucketsHQ/1.0 (personal editorial verification)"
@@ -2396,6 +2396,7 @@ DB_ACTIONS = {
     "player_directory": _act_player_directory,
     "resolve_players": _act_resolve_players,
     "player_ledger": player_ledger,
+    "scoring_evidence": scoring_evidence,
     "player_dossier": _act_player_dossier,
     "compare_players": _act_compare_players,
     "game_boxscore": _act_game_boxscore,

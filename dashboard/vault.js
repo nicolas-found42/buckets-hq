@@ -4,8 +4,8 @@ import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.
 import { wirePlayerPicker } from './player-picker.js';
 import { mountTerminal } from './player-terminal.js';
 
-const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea') =>
-  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar }))}">${esc(label)}</button>`;
+const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea', comparison) =>
+  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar, comparison, sourceKind: 'vault' }))}">${esc(label)}</button>`;
 
 const wireIdeas = el => $$('[data-idea]', el).forEach(b => {
   b.onclick = async () => {

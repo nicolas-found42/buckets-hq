@@ -55,3 +55,30 @@ test('same URL with a corrected article invalidates the old factual verdict', as
   verdict = 'conflict';
   assert.equal((await verify(post,judge,open)).items[0].result,'conflict');
 });
+
+const { archive, resolve, scoringEvidence, checkEvidence } = await import('../lib/editorial-evidence.mjs');
+const { commission, fields, missingComparison } = await import('../lib/editorial-brief.mjs');
+test('comparison survives storage, holds on conflict and rejects an unrelated replacement', async () => {
+  const players = [1,2].map(pid => ({pid,stints:[{player:'Player '+pid,g:1,pts:20+pid,mp:36,pace:100}],logs:{games:1,points:20+pid}}));
+  const stat = scoringEvidence(players);
+  const evidenceId = archive('lead',{comparison:[1,2],stat});
+  const idea = {title:'Two scorers', treatment:'ragebait',evidenceId};
+  const lead = await checkEvidence(idea,async () => players);
+  const brief = commission(idea,{direction:'Pick one',slides:['Show the rates']},fields,lead);
+  assert.equal(resolve(brief.id,'brief').evidenceId,evidenceId);
+  assert.ok(db.exportDatabase().kv['editorial:'+brief.id]);
+  assert.equal(missingComparison(brief,[{headline:'Estimated per 75 possessions',body:'21 vs 22'}]),false);
+  assert.equal(missingComparison(brief,[{headline:'Sixth man',body:'22.6 points in 2018'}]),true);
+  players[0].logs.points--;
+  await assert.rejects(checkEvidence(idea,async () => players), /Research hold/);
+  players[1].stints[0].pace = null;
+  assert.equal(scoringEvidence(players).estimates[1].rate,null);
+});
+test('original manual evidence survives a changed angle and restart', async () => {
+  const saved = await store.addIdea({title:'Opening',body:'Check https://example.org/source'});
+  await store.updateIdea(saved.id,{title:'New angle'});
+  const reopened = (await store.listIdeas()).find(i => i.id === saved.id);
+  const evidence = await checkEvidence(reopened);
+  assert.equal(evidence.title,'Opening');
+  assert.deepEqual(evidence.urls,['https://example.org/source']);
+});

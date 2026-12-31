@@ -130,6 +130,7 @@ export function report(post) {
   const summary = post.readiness?.label || (post.reviewIssue ? 'Needs attention' : v?.owner ? 'Reviewed by you' : 'Wording checked');
   return `<details class="draft-review"><summary>Draft review · <span class="review-status">${summary}</span><span class="unsaved" hidden>Save changes to review this version</span></summary>
     <div class="saved-review">
+    ${p.commission ? `<details open><summary>Editorial brief</summary><dl>${['intent','discovery','promise','reveal','proof','visual','objection','ending','failure'].filter(k => p.commission[k]).map(k => `<dt><b>${esc(k)}</b></dt><dd>${esc(p.commission[k])}</dd>`).join('')}</dl></details>` : ''}
     ${post.readiness ? `<p>${esc(post.readiness.facts)} · Promise ${esc(post.readiness.promise)} · Export ${post.readiness.exported ? 'current' : 'needed'}</p><ul>${post.readiness.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
     ${post.reviewIssue ? `<p class="warn">${esc(post.reviewIssue)}</p>` : ''}
     ${earlier ? '<p>Previous slide-level review. Check facts again for a breakdown by claim.</p>' : ''}

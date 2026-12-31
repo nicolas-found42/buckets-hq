@@ -335,7 +335,7 @@ const routes = {
   },
   'POST /api/bref/fetch': async b => readBrefPage(need(b.url, 'Basketball-Reference URL'), { refresh: b.refresh === true }),
   'POST /api/ideas': async ({ suggestion, storyId, profileKey, ...b }) => {
-    const idea = await addIdea(b);
+    const idea = await addIdea({ ...b, suggestion });
     // The idea is saved either way. A stale suggestion only means its row is already gone.
     if (suggestion) try { settleIdeas({ ids: [suggestion], how: 'saved', day: today((await config()).timezone) }); } catch (e) { if (e.code !== 404) throw e; }
     return idea;
