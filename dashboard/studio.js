@@ -242,7 +242,7 @@ function editor(S, post, at) {
       const either = isKind(s.type) || ['dispatch', 'printStory'].includes(s.type);
       if (either && k === 'art' && t.value) { delete s.photo; delete s.cutout; delete s.credit; paintForm(); }
       if (either && k === 'photo' && t.value) delete s.art;
-      if (k === 'photo') delete s.cutout;
+      if (k === 'photo') { delete s.cutout; delete s.archivePhoto; }
       if (k === 'photo' || k === 'file') { const a = S.assets.find(x => x.file === t.value); s.credit = ['free', 'unlicensed'].includes(a?.rights) ? a.credit : ''; if (k === 'file' && !t.value) delete s.file; paintForm(); form.elements[k]?.focus(); if (k === 'file') paintStrip(); }
       if (['cropX', 'cropY', 'start'].includes(k)) { const v = $('video', big); if (v) { v.style.objectPosition = `${(s.cropX ?? .5) * 100}% ${(s.cropY ?? .5) * 100}%`; if (k === 'start') v.currentTime = s.start; } return; }
       clearTimeout(wait); wait = setTimeout(() => { paintBig(); const b = $(`[data-i="${at}"]`, strip); if (b) { b.innerHTML = `${frame(at)}<span class="n">${at + 1}</span>`; scale(b); } }, 200); };
@@ -276,6 +276,20 @@ function editor(S, post, at) {
         if (panel) { panel.open = true; panel.scrollIntoView({ block: 'start' }); }
       }
       else toast('The saved version was checked. Save any new edits to check those too.');
+    }));
+    for (const selector of ['#record-feedback','#keep-execution']) on(selector,b => act(b,async () => {
+      if (dirty || changed()) return toast('Save edits before recording feedback.',true);
+      const keep = selector === '#keep-execution', reason = $('#feedback',el).value;
+      if (!keep && !reason) return toast('Choose a reason first.',true);
+      await api('editorial-feedback',{id:post.id,version:post.version,reason,keep});
+      toast(keep ? 'Idea used' : 'Feedback saved');
+      await reload();
+    }));
+    $$('[data-recover]', el).forEach(b => b.onclick = () => act(b, async () => {
+      if (dirty || changed()) return toast('Save your edits before copying a version.', true);
+      const copy = await api('recover-execution', {id:post.id,ref:b.dataset.recover,version:post.version});
+      await reload();
+      location.hash = '#studio/' + copy.id;
     }));
     on('#fix-wording', b => act(b, async () => {
       if (dirty || changed()) return toast('Save your edits before fixing the wording.', true);
@@ -325,9 +339,13 @@ function editor(S, post, at) {
     on('#folder', b => act(b, () => api('open', { id: post.id })));
     on('#jev-gate', b => act(b, async () => {
       if (dirty || changed()) return toast('Save and export your edits before running the Jev visual & copy gate.', true);
-      const rev = post.revision, out = $('#gate-out', el);
+      const rev = post.revision; let out = $('#gate-out', el);
       const r = await api('studio/check', { id: post.id });
       if (!b.isConnected || !out?.isConnected || dirty || changed() || post.revision !== rev) return;
+      if (r.saved) {
+        await again();
+        if (!location.hash.includes(post.id) || !(out = $('#gate-out'))) return;
+      }
       const badgeText = r.ready ? 'Ready for owner review' : r.staleExport ? 'Needs export' : 'Needs attention';
       const visText = r.staleExport ? 'Visuals not checked (export outdated)' : `Visuals ${r.visualChecked}/${r.visualExpected}${r.art ? ` · Art ${r.art.met}/${r.art.of}` : ''}`;
       out.innerHTML = `<section class="refinement" style="margin:12px 0"><div class="row small"><b>Jev Studio Gate</b> <span class="badge ${r.ready ? 'badge-ok' : 'badge-warn'}">${badgeText}</span><span class="quiet">Quality ${r.copy.qualityScore}/3 · Hook ${Math.round(r.copy.coverHook * 100)}% · Voice ${Math.round(r.copy.voiceFit * 100)}% · Payoff ${Math.round(r.copy.payoff * 100)}% · ${visText}</span></div>

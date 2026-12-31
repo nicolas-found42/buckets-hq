@@ -66,6 +66,8 @@ First open can run the automatic pass before the explicit one. Check `imported`,
 
 `brief` prints the [daily plan](README.md#daily-run), including writer choice, series rotation, news, separate unverified social leads, open ideas, existing drafts and queue counts. Missing snapshots can leave sections empty.
 
+The `plan.coverage` rows show the target, drafted, ready and missing counts for each slot. Linked versions count once. Starred and open lists exclude assignments with a linked draft.
+
 ### generate
 
 `generate <idea-id> [claude|codex]` submits an [idea](README.md#ideas-and-posts) to the running dashboard. It requires an unfinished daily run and a writer, defaulting to the daily choice. The returned job identifies a request. Check Generation for completion.

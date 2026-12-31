@@ -1,7 +1,7 @@
 import { profileStories, saveStory } from './lib/player-stories.mjs';
 import { balances } from './lib/usage.mjs';
 import { settings, saveSettings } from './lib/creation-settings.mjs';
-import { reviewDraft, reviewIssue, reviewCurrent } from './lib/review.mjs';
+import { reviewDraft, reviewIssue, reviewCurrent, reviewInputs } from './lib/review.mjs';
 // Local dashboard server. Listens on this computer only.
 import http from 'node:http';
 import { createReadStream, createWriteStream, existsSync, readdirSync, statSync } from 'node:fs';
@@ -11,12 +11,14 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { p, config, listPosts, listIdeas, addIdea, updateIdea, deleteIdea, deleteShelvedIdeas, updatePost, readPost, editPost, createPost, unapprove, postDir, today, slugify, writeAtomic, tolerate, damaged } from './lib/store.mjs';
 import {
-  appendAnalyticsAccount, appendAnalyticsPost, appendPreference, appendSwipeFile, dbFile,
+  appendAnalyticsAccount, appendAnalyticsPost, appendSwipeFile, dbFile,
   getAnalyticsAccount, getAnalyticsPosts, getAnalyticsReach, getComments, getKv,
   getLatestSnapshot, getRecentSnapshots, getSwipeFile, listSavedPlayerProfiles,
 } from './lib/db.mjs';
 import { cleanTags } from './studio/editorial.mjs';
 import { renderPost, captionText, inside, versionOf, shaOf, sourceOf } from './lib/render.mjs';
+import { compare, feedback, material, observations, reasons } from './lib/editorial-feedback.mjs';
+import { recoverExecution } from './lib/draft-revisions.mjs';
 import { readiness } from './lib/readiness.mjs';
 import { checkPost } from './lib/check.mjs';
 import { allPlates } from './lib/craft.mjs';
@@ -87,10 +89,13 @@ async function state() {
   ]);
   const sending = progress()?.id;
   const warehouse = wh?.available ? { available: true, minGameDate: wh.minGameDate, maxGameDate: wh.maxGameDate, nbaGames: wh.nbaGames, abaGames: wh.abaGames, playerBoxRows: wh.playerBoxRows, people: wh.people, brefPlayers: wh.brefPlayers } : { available: false };
-  return { config: cfg, today: now, posts: posts.map(x => {
+  return { config: cfg, today: now, editorial:{...observations(), reasonsList:reasons}, posts: posts.map(x => {
     const check = checkPost(x, assets);
     const review = x.status === 'draft' ? readiness(x, assets, check) : null;
-    return { ...x, readiness: review, version: versionOf(x), revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check, fullCaption: captionText(x), sending: x.id === sending }; }), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
+    const version = versionOf(x);
+    const score = x.status !== 'draft' ? x.score :
+      x.score?.version === version && x.score.inputs === reviewInputs(x) && x.export?.of === sourceOf(x) ? x.score : null;
+    return { ...x, score, material:material(x), readiness: review, version, revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check, fullCaption: captionText(x), sending: x.id === sending }; }), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
     plates: await allPlates(), daily, backup: saved, damaged: damaged(), missingKeys: KEYS.filter(k => !process.env[k]), outdated: codeAge() > startedWith };
 }
 /** The short version for the Mac app: what goes out next and what needs a look. */
@@ -179,13 +184,14 @@ const routes = {
   'GET /api/creation-settings': settings,
   'POST /api/creation-settings': saveSettings,
   'POST /api/review': reviewDraft,
-  'POST /api/preference': async ({ id, other, versions }) => {
-    const pair = await Promise.all([readPost(id), readPost(other)]);
-    if (!pair[0].idea || pair[0].idea !== pair[1].idea || pair[0].writer === pair[1].writer ||
-      pair.some(x => x.status !== 'draft' || !x.writer || versionOf(x) !== versions[x.id])) throw fail(409, 'The pair changed. Reopen the comparison.');
-    appendPreference({ id, other, versions, at: new Date().toISOString() });
-    return { ok: true };
+  'POST /api/recover-execution': async ({id,ref,version}) => {
+    const original = await readPost(id);
+    if (versionOf(original) !== version) throw fail(409,'Reopen the draft before copying.');
+    const copy = await recoverExecution(original,ref);
+    return { id:copy.id };
   },
+  'POST /api/preference': compare,
+  'POST /api/editorial-feedback': feedback,
   'POST /api/shelf': shelve,
   'GET /api/state': () => state(),
   'GET /api/app': () => appState(),

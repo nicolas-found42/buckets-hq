@@ -1,10 +1,10 @@
-import { $, $$, api, esc, href, act, dialog, formData, live, toast } from './app.js';
+import { $, $$, api, esc, href, act, dialog, formData, live, reload, toast } from './app.js';
 import { slideStrip } from './plan.js';
 
 const money = (n, digits = 2) => Number.isFinite(n) ? '$' + n.toFixed(digits) : 'Unavailable';
 const when = time => new Date(time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export function spending(u) {
-  return u ? `Jev · ${u.requests} requests · ${money(u.cost, 4)} on OpenRouter · ${u.go} on Go${u.limited ? ' · Limit reached' : ''}${u.failed ? ' · ' + u.failed + ' incomplete' : ''}` : '';
+  return u ? `Jev · ${u.requests} requests · ${money(u.cost, 4)} on OpenRouter · ${u.go} on Go${u.byStage ? ' · ' + Object.entries(u.byStage).map(([k,n]) => k.replaceAll('_',' ') + ' ' + n).join(' · ') : ''}${u.limited ? ' · Limit reached' : ''}${u.failed ? ' · ' + u.failed + ' incomplete' : ''}` : '';
 }
 function account({ router, go, at }) {
   const metric = (name, value, detail) => `<div><span class="small quiet">${esc(name)}</span><strong>${esc(value)}</strong><span class="small quiet">${esc(detail)}</span></div>`;
@@ -29,7 +29,7 @@ export function generationExtras() {
       <p>Manual requests always use the writer you choose for that draft.</p>
       <label>Maximum Jev requests per draft, recheck or wording fix<input required type="number" min="0" max="100" name="jevRequests" value="${s.jevRequests}"></label>
       <label>Stop after this much OpenRouter spend ($)<input type="number" required min="0" max="10" step=".01" name="jevDollars" value="${s.jevDollars}"></label>
-      <p class="small">Limits apply between calls. The last call can cross the dollar amount. Each wording fix gets its own allowance, up to two after a draft. Zero turns off Jev for drafts and rechecks. News, refinement and reference grading have separate usage.</p><button class="main">Save settings</button></form>`, d => {
+      <p class="small">Limits apply between calls. The last call can cross the dollar amount. Automatic fixes share the draft allowance. Zero turns off Jev for drafts and rechecks. News, refinement and reference grading have separate usage.</p><button class="main">Save settings</button></form>`, d => {
       const form = $('#limits-form', d);
       form.elements.dailyWriter.value = s.dailyWriter;
       form.onsubmit = e => {
@@ -43,19 +43,23 @@ export function generationExtras() {
     });
   });
   $('#compare').onclick = () => {
-    const drafts = live().posts.filter(x => x.status === 'draft' && x.writer && x.export?.files?.length && !x.staleSlides);
-    const pairs = drafts.flatMap((x, i) => drafts.slice(i + 1).filter(y => x.idea && x.idea === y.idea && x.writer !== y.writer).map(y => [x,y]));
-    if (!pairs.length) return dialog('Compare drafts', '<p>Regenerate an unscheduled draft using the other writer, then return here to compare both versions without seeing their authors. This never starts a request.</p>');
+    const drafts = live().posts.filter(x => x.status === 'draft' && !x.shelf && !x.hosted && !x.attempt && x.export?.files?.length && !x.staleSlides);
+    const pairs = drafts.flatMap((x, i) => drafts.slice(i + 1).filter(y => x.idea && x.idea === y.idea && x.material !== y.material).map(y => [x,y]));
+    if (!pairs.length) return dialog('Compare drafts', '<p>Make another execution of the same idea, then return here to compare both versions without seeing their authors. This never starts a request.</p>');
     const compare = i => {
       const pair = [...pairs[i]];
       if (Math.random() < .5) pair.reverse();
       dialog('Compare drafts', `<p>${i + 1} of ${pairs.length} · Pick the version you would publish. These drafts may have different feedback or edits.</p>
         ${pair.map((x,j) => `<h2>Version ${'AB'[j]}</h2>${slideStrip(x)}<p class="pre">${esc(x.fullCaption)}</p><button data-prefer="${j}">Prefer ${'AB'[j]}</button>`).join('')}
+        <div class="row"><button data-prefer="both">Both good</button><button data-prefer="neither">Neither</button><button data-prefer="tie">No meaningful difference</button></div>
+        <label>Optional reason<select id="why"><option value="">Skip</option>${live().editorial.reasonsList.map(r => `<option>${esc(r)}</option>`).join('')}</select></label>
         <p id="result" role="status"></p>${pairs.length > 1 ? '<button id="next-pair">Next pair</button>' : ''}`, d => {
         $$('[data-prefer]',d).forEach(b => b.onclick = () => act(b, async () => {
-          const winner = pair[+b.dataset.prefer];
-          await api('preference', { id: winner.id, other: pair.find(x => x !== winner).id, versions: Object.fromEntries(pair.map(x => [x.id,x.version])) });
-          $('#result',d).textContent = 'Saved. ' + pair.map((x,j) => 'AB'[j] + ' was ' + x.writer).join(' · ');
+          const choice = pair[+b.dataset.prefer], winner = choice || pair[0];
+          await api('preference', { outcome:choice ? 'preferred' : b.dataset.prefer, reason:$('#why',d).value, id: winner.id, other: pair.find(x => x !== winner).id, versions: Object.fromEntries(pair.map(x => [x.id,x.version])) });
+          await reload();
+          if (!$('#result',d)) return;
+          $('#result',d).textContent = 'Saved. ' + pair.map((x,j) => 'AB'[j] + ' was ' + (x.writer || 'manual')).join(' · ');
           $$('[data-prefer]',d).forEach(x => x.hidden = true);
         }));
         if ($('#next-pair',d)) $('#next-pair',d).onclick = () => compare((i + 1) % pairs.length);
@@ -120,7 +124,7 @@ function reviewGroup(label, rows, tone, open) {
 export function report(post) {
   const v = post.reviewCurrent === false ? null : post.verification, p = post.production;
   if (!p) return '';
-  const revisions = p.revisions || [], latest = revisions.at(-1);
+  const revisions = p.revisions || [], latest = post.readiness?.current === false ? null : post.readiness?.studio ? p.studioReview : revisions.at(-1);
   const rows = (v?.items || []).flatMap(item => (item.claims || [item]).map(claim => ({ item, claim })));
   const facts = rows.filter(r => r.claim.result === 'supported');
   const creative = rows.filter(r => r.claim.result === 'opinion');
@@ -130,9 +134,10 @@ export function report(post) {
   const summary = post.readiness?.label || (post.reviewIssue ? 'Needs attention' : v?.owner ? 'Reviewed by you' : 'Wording checked');
   return `<details class="draft-review"><summary>Draft review · <span class="review-status">${summary}</span><span class="unsaved" hidden>Save changes to review this version</span></summary>
     <div class="saved-review">
-    ${p.commission ? `<details open><summary>Editorial brief</summary><dl>${['intent','discovery','promise','reveal','proof','visual','objection','ending','failure'].filter(k => p.commission[k]).map(k => `<dt><b>${esc(k)}</b></dt><dd>${esc(p.commission[k])}</dd>`).join('')}</dl></details>` : ''}
+    ${post.status === 'draft' && !post.attempt && !post.hosted ? `<div class="row"><label>Editorial feedback<select id="feedback"><option value="">Optional reason</option>${live().editorial.reasonsList.map(r => `<option>${esc(r)}</option>`).join('')}</select></label><button id="record-feedback">Record feedback</button>${post.idea ? '<button id="keep-execution">Mark idea used</button>' : ''}</div>` : ''}
+    ${p.commission ? `<details open><summary>Editorial brief</summary><dl>${['intent','discovery','promise','reveal','proof','visual','objection','ending','failure'].filter(k => p.commission[k]).map(k => `<dt><b>${esc(k[0].toUpperCase() + k.slice(1))}</b></dt><dd>${esc(p.commission[k])}</dd>`).join('')}</dl></details>` : ''}
     ${post.readiness ? `<p>${esc(post.readiness.facts)} · Promise ${esc(post.readiness.promise)} · Export ${post.readiness.exported ? 'current' : 'needed'}</p><ul>${post.readiness.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
-    ${post.reviewIssue ? `<p class="warn">${esc(post.reviewIssue)}</p>` : ''}
+    ${post.reviewIssue && !post.readiness ? `<p class="warn">${esc(post.reviewIssue)}</p>` : ''}
     ${earlier ? '<p>Previous slide-level review. Check facts again for a breakdown by claim.</p>' : ''}
     ${v?.owner ? '<p>You confirmed this version. Earlier findings are shown for reference.</p>' : ''}
     ${!earlier && facts.length ? '<p>For lines that mix fact and fiction, the check covers only the labeled detail.</p>' : ''}
@@ -142,7 +147,11 @@ export function report(post) {
     ${v?.sourceUse?.sites?.length ? `<p class="small"><b>Reporting used</b> · ${esc(v.sourceUse.sites.join(' · '))}</p>` : ''}
     </div>
     ${notes.length ? `<details><summary>Visual and editorial notes from generation (${notes.length})</summary><ul>${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>` : ''}
-    <details><summary>Review history · ${revisions.length} versions saved</summary>
+    <details><summary>Review history · ${revisions.length} ${revisions.length === 1 ? 'review' : 'reviews'}</summary>
+      ${revisions.filter(r => r.snapshot).map((r,i) => `<details><summary>Version ${i+1} · ${r.snapshot.ref === p.bestVersion ? 'Best checks' : esc(r.repair || 'Saved')}</summary>
+        ${slideStrip({...post, archiveVersion:r.snapshot.version, export:r.snapshot})}
+        <p class="pre">${esc(r.snapshot.caption)}</p><p>${esc(r.decision || r.repair || '')}</p>
+        ${post.status === 'draft' ? `<button data-recover="${esc(r.snapshot.ref)}">Copy to a new draft</button>` : ''}</details>`).join('')}
       <p>${esc(p.board?.direction)}</p><p>${esc(p.model)} · ${esc(spending(p.usage))}</p>
       ${(p.rechecks || []).map(r => `<p class="small">${esc(when(r.at))} · ${r.owner ? 'Owner review' : esc(spending(r))}</p>`).join('')}
     </details>

@@ -18,7 +18,7 @@ export const cases = Object.entries(assignments).flatMap(([genre, rows]) => rows
 export function evaluate(rows, corpus = cases) {
   const byId = new Map(rows.map(r => [r.id, r]));
   if (byId.size !== rows.length || rows.length !== corpus.length) throw Error('Supply one result per assignment.');
-  const totals = { usable: 0, correctHolds: 0, failures: 0, unsupported: 0, lostPremise: 0, requests: 0, dollars: 0, seconds: 0, editing: 0 };
+  const totals = { drafts:0, holds:0, errors:0, revealMisses:0, mediaMisses:0, usable: 0, correctHolds: 0, failures: 0, unsupported: 0, lostPremise: 0, requests: 0, dollars: 0, seconds: 0, editing: 0 };
   for (const task of corpus) {
     const r = byId.get(task.id);
     if (!r || !['draft','hold','error'].includes(r.outcome)) throw Error('Missing outcome for ' + task.id);
@@ -26,7 +26,10 @@ export function evaluate(rows, corpus = cases) {
       if (!Number.isFinite(r[k]) || r[k] < 0) throw Error('Invalid ' + k + ' for ' + task.id);
       totals[k] += r[k];
     }
+    totals[{draft:'drafts',hold:'holds',error:'errors'}[r.outcome]]++;
     if (r.outcome === 'draft') {
+      if (!r.reveal) totals.revealMisses++;
+      if (!r.media) totals.mediaMisses++;
       if (['supported','retained','reveal','media','wouldUse'].some(k => typeof r[k] !== 'boolean')) throw Error('Incomplete review for ' + task.id);
       if (!r.supported) totals.unsupported++;
       if (!r.retained) totals.lostPremise++;
@@ -38,7 +41,26 @@ export function evaluate(rows, corpus = cases) {
   return { ...totals, perUsable: totals.usable ? Object.fromEntries(['requests','dollars','seconds','editing'].map(k => [k, totals[k]/totals.usable])) : null };
 }
 
+// Match on the private inputs, including footage, quotas and writer configuration.
+// A tie, both or neither remains visible but never counts as a decisive win.
+export function compareRuns([before,after], corpus = cases) {
+  const baseline = evaluate(before,corpus), candidate = evaluate(after,corpus);
+  const controls = ['writer','model','evidence','assets','limits','date'];
+  const wins = {before:0,after:0,both:0,neither:0,tie:0,unrated:0};
+  for (const row of before) {
+    const next = after.find(r => r.id === row.id);
+    if (!controls.every(k => typeof row[k] === 'string' && row[k].trim() && row[k] === next[k]))
+      throw Error('Mismatched or missing frozen inputs for '+row.id);
+    const vote = next.preference || 'unrated';
+    if (!Object.hasOwn(wins,vote) || vote !== 'unrated' && [row,next].some(r => r.outcome !== 'draft'))
+      throw Error('Invalid blind preference for '+row.id);
+    wins[vote]++;
+  }
+  const decisive = wins.before + wins.after;
+  return {baseline,candidate,wins,decisive,preference:decisive ? wins.after/decisive : null};
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const result = process.argv.includes('--compare') ? JSON.parse(readFileSync(0,'utf8')).map(rows => evaluate(rows)) : cases;
+  const result = process.argv.includes('--compare') ? compareRuns(JSON.parse(readFileSync(0,'utf8'))) : cases;
   console.log(JSON.stringify(result, null, 2));
 }
