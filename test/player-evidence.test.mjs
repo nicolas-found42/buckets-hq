@@ -163,3 +163,47 @@ test('a failed middle batch retries only its own passages after other batches fi
   assert.deepEqual(retried, Array.from({ length: 9 }, (_, i) => 'Entry '+(9+i)));
   assert.ok(Object.values(facts).every(f => evidenceStatus(f) === 'Verified'));
 });
+
+test('an exact excerpt keeps the full quotation and attribution for verification', async () => {
+  const text = 'Test Wing said, “I always watched the defense first before deciding where to pass.”';
+  const sources = new Map([['S1', { ...source, text }]]);
+  const facts = {
+    'Self 1': { ...claim(), text: 'I always watched the defense first' },
+    'Self 2': { ...claim(), text: 'watched the defense' },
+    'Self 3': { ...claim(), text: 'watched the def' },
+  };
+  await stage6VerifyAndAudit(player, {}, facts, sources, support, telemetry());
+  for (const key of ['Self 1', 'Self 2']) {
+    assert.equal(evidenceStatus(facts[key]), 'Verified');
+    assert.equal(facts[key].jevCheck.excerpt, text);
+  }
+  assert.equal(evidenceStatus(facts['Self 3']), 'Unsupported');
+});
+
+test('attribution stays outside the quotation and prose is not quotable', async () => {
+  const text = 'Test Wing watched the defense. “I saw Test Wing play,” said Other Guard.';
+  const sources = new Map([['S1', { ...source, text }]]);
+  const facts = {
+    'Self 1': { ...claim(), text: 'watched the defense' },
+    'Witness 1': { ...claim(), speaker: 'Other Guard', text: 'saw Test Wing' },
+    'Witness 2': { ...claim(), speaker: 'Wing play', text: 'I saw' },
+  };
+  await stage6VerifyAndAudit(player, {}, facts, sources, support, telemetry());
+  assert.equal(evidenceStatus(facts['Self 1']), 'Unsupported');
+  assert.equal(evidenceStatus(facts['Witness 1']), 'Verified');
+  assert.equal(evidenceStatus(facts['Witness 2']), 'Unsupported');
+});
+
+test('literal punctuation and the rest of the sentence survive a pending excerpt check', async () => {
+  const text = '"We tried it (twice) but it failed both times," Test Wing said.';
+  const sources = new Map([['S1', { ...source, text }]]);
+  const facts = { 'Self 1': { ...claim(), text: 'tried it (twice)' } };
+  await stage6VerifyAndAudit(player, {}, facts, sources, null, telemetry());
+  assert.equal(evidenceStatus(facts['Self 1']), 'Pending');
+  await stage6VerifyAndAudit(player, {}, facts, new Map(), (state, questions) => {
+    assert.equal(state.checks.k0.source_excerpt, text);
+    return support(state, questions);
+  }, telemetry());
+  assert.equal(evidenceStatus(facts['Self 1']), 'Verified');
+  assert.equal(facts['Self 1'].jevCheck.excerpt, text);
+});
