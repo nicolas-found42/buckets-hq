@@ -53,7 +53,16 @@ import { savePlayerEvidence } from './lib/player-references.mjs';
 import { researchStatus, startResearch } from './lib/player-investigation.mjs';
 import { retryProfileSection, terminalProfile } from './lib/player-terminal.mjs';
 import { readBrefPage } from './lib/bref.mjs';
-import { cachedPitches, mineVaultStories } from './lib/alchemist.mjs';
+import {
+  ALCHEMIST_ERAS,
+  VALID_LENSES,
+  alchemistOptions,
+  alchemistSeenStats,
+  cachedPitches,
+  mineVaultStories,
+  resetAlchemistSeen,
+  settleAlchemistPitches,
+} from './lib/alchemist.mjs';
 import { cachedGeneratedIdeas, generateIdeas, settleIdeas } from './lib/idea-engine.mjs';
 import { triageIdea } from './lib/idea-triage.mjs';
 import { checkQueue } from './lib/queue-guard.mjs';
@@ -335,20 +344,59 @@ const routes = {
     return resolveFranchiseQuery(query, { year, date, dossiers, exclude });
   },
   'GET /api/vault/pitches': async (_, q) => {
-    const d = q.get('day') || today((await config()).timezone).slice(5);
-    if (!/^\d{2}-\d{2}$/.test(d)) throw fail(400, 'Pick a day (MM-DD).');
-    return (await cachedPitches(d)) || { day: d, pitches: [], cached: false };
+    const rawDay = q.get('day');
+    const d = rawDay === '' ? '' : (rawDay || today((await config()).timezone).slice(5));
+    if (d && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d)) throw fail(400, 'Pick a valid calendar day (MM-DD).');
+    const runId = (q.get('runId') || '').trim();
+    const cached = await cachedPitches(d, { runId });
+    return cached
+      ? { ...cached, options: alchemistOptions() }
+      : { day: d, pitches: [], cached: false, seen: alchemistSeenStats(), recentRuns: [], options: alchemistOptions() };
   },
   'POST /api/vault/mine': async b => {
-    const d = b.day || today((await config()).timezone).slice(5);
-    if (!/^\d{2}-\d{2}$/.test(d)) throw fail(400, 'Pick a day (MM-DD).');
-    return mineVaultStories({ day: d, limit: Math.min(10, Math.max(2, Number(b.limit) || 6)), useBref: b.useBref !== false });
+    const rawDay = b.day === undefined ? today((await config()).timezone).slice(5) : String(b.day || '').trim();
+    if (rawDay && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(rawDay)) throw fail(400, 'Pick a valid calendar day (MM-DD).');
+    const lens = String(b.lens || 'mix').trim();
+    if (!VALID_LENSES.has(lens)) throw fail(400, 'Choose a valid Story Alchemist lens or category.');
+    const era = String(b.era || 'all').trim();
+    if (!Object.hasOwn(ALCHEMIST_ERAS, era)) throw fail(400, 'Choose a valid era.');
+    const seasonType = String(b.seasonType || 'all').trim();
+    if (!['all', 'Regular', 'Playoffs'].includes(seasonType)) throw fail(400, 'Choose all, Regular, or Playoffs.');
+    const parseYear = v => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1946 || n > 2030) throw fail(400, 'Year must be between 1946 and 2030.');
+      return n;
+    };
+    const fromYear = parseYear(b.fromYear);
+    const toYear = parseYear(b.toYear);
+    const round = b.round === undefined || b.round === null || b.round === '' ? null : Math.max(0, Math.min(50, Math.trunc(Number(b.round) || 0)));
+    return mineVaultStories({
+      day: rawDay,
+      limit: Math.min(10, Math.max(2, Number(b.limit) || 6)),
+      useBref: b.useBref !== false,
+      prompt: String(b.prompt || '').slice(0, 240),
+      lens,
+      player: String(b.player || '').slice(0, 80),
+      team: String(b.team || '').slice(0, 80),
+      era,
+      fromYear,
+      toYear,
+      seasonType,
+      skipSeen: b.skipSeen !== false,
+      recordSeen: b.recordSeen !== false,
+      round,
+      surprise: b.surprise === true,
+    });
   },
+  'POST /api/vault/pitches/dismiss': async b => settleAlchemistPitches({ ids: b.ids, how: b.how === 'saved' ? 'saved' : 'dismissed' }),
+  'POST /api/vault/pitches/reset': async () => resetAlchemistSeen(),
   'POST /api/bref/fetch': async b => readBrefPage(need(b.url, 'Basketball-Reference URL'), { refresh: b.refresh === true }),
-  'POST /api/ideas': async ({ suggestion, storyId, profileKey, ...b }) => {
+  'POST /api/ideas': async ({ suggestion, alchemistPitch, storyId, profileKey, ...b }) => {
     const idea = await addIdea({ ...b, suggestion });
     // The idea is saved either way. A stale suggestion only means its row is already gone.
     if (suggestion) try { settleIdeas({ ids: [suggestion], how: 'saved', day: today((await config()).timezone) }); } catch (e) { if (e.code !== 404) throw e; }
+    if (alchemistPitch) try { settleAlchemistPitches({ ids: [alchemistPitch], how: 'saved' }); } catch { /* ignore */ }
     return idea;
   },
   'POST /api/idea': b => updateIdea(b.id, b),

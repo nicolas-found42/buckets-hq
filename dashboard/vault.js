@@ -4,14 +4,15 @@ import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.
 import { wirePlayerPicker } from './player-picker.js';
 import { mountTerminal } from './player-terminal.js';
 
-const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea', comparison) =>
-  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar, comparison, sourceKind: 'vault' }))}">${esc(label)}</button>`;
+const ideaBtn = (title, body, pillar = 'talk', label = 'Save as idea', comparison, extra = null) =>
+  `<button type="button" class="plain" data-idea="${esc(JSON.stringify({ title, body, pillar, comparison, sourceKind: 'vault', ...(extra || {}) }))}" aria-label="${esc(`${label}: ${title}`)}">${esc(label)}</button>`;
 
-const wireIdeas = el => $$('[data-idea]', el).forEach(b => {
+const wireIdeas = (el, onSaved) => $$('[data-idea]', el).forEach(b => {
   b.onclick = async () => {
     if (await act(b, () => api('ideas', JSON.parse(b.dataset.idea)))) {
       b.replaceWith('Saved');
       toast('Saved to Ideas');
+      onSaved?.();
       reload();
     }
   };
@@ -342,14 +343,127 @@ function renderGame(res) {
   </section>`;
 }
 
+const ALCHEMIST_DEFAULT_OPTIONS = {
+  lenses: [
+    { id: 'mix', label: 'Fresh mix (all 23 sources)' },
+    { id: 'classics', label: 'Classics & On This Day' },
+    { id: 'chaos', label: 'Chaos, upsets & collapses' },
+    { id: 'weird', label: 'Wrong Number & deep cuts' },
+    { id: 'playoffs', label: 'Playoff risers & legacy' },
+    { id: 'money', label: 'Draft steals, money & coaches' },
+    { id: 'culture', label: 'Arenas, jerseys & franchise lore' },
+  ],
+  categories: [
+    { id: 'on_this_day', label: 'On This Day' },
+    { id: 'top_scoring', label: 'Scoring explosions' },
+    { id: 'upsets', label: 'Biggest betting upsets' },
+    { id: 'mvp_races', label: 'Closest MVP races' },
+    { id: 'salaries', label: 'Top salaries' },
+    { id: 'draft_steals', label: 'Draft steals (#30+)' },
+    { id: 'playoff_risers', label: 'Playoff risers' },
+    { id: 'triple_double_monsters', label: 'Monster triple-doubles' },
+    { id: 'five_by_five', label: '5×5 club' },
+    { id: 'role_player_eruptions', label: 'Role-player 40+ nights' },
+    { id: 'wrong_number_shame', label: 'Wrong Number (0-12+)' },
+    { id: 'kryptonite_matchups', label: 'Kryptonite defenders' },
+    { id: 'long_buzzer_beaters', label: 'Long buzzer beaters' },
+    { id: 'blown_leads', label: 'Blown 25+ leads' },
+    { id: 'ot_marathons', label: '3OT+ marathons' },
+    { id: 'combine_freaks', label: 'Combine freaks' },
+    { id: 'fired_winning_coaches', label: 'Replaced .500+ coaches' },
+    { id: 'boomerang_stints', label: 'Boomerang stints' },
+    { id: 'suitcase_journeymen', label: 'Suitcase journeymen' },
+    { id: 'franchise_lifers', label: 'Franchise lifers' },
+    { id: 'crowded_jerseys', label: 'Crowded jerseys' },
+    { id: 'ghost_arenas', label: 'Ghost arenas' },
+    { id: 'bargain_stars', label: 'Toll Free bargains' },
+  ],
+  eras: [
+    { id: 'all', label: 'Any era (1946–2026)' },
+    { id: '2020s', label: '2020s (2020–26)' },
+    { id: '2010s', label: '2010s (2010–19)' },
+    { id: '2000s', label: '2000s (2000–09)' },
+    { id: '1990s', label: '1990s (1990–99)' },
+    { id: '1980s', label: '1980s (1980–89)' },
+    { id: '1970s', label: '1970s (1970–79)' },
+    { id: 'classic', label: 'Classic (1946–69)' },
+  ],
+  presets: [
+    { id: 'playoff-chaos-90s', label: '90s Playoff Chaos', query: { lens: 'chaos', era: '1990s', seasonType: 'Playoffs', prompt: 'wild 1990s playoff collapses, OT marathons, and stunners' } },
+    { id: 'wrong-number-gems', label: 'Wrong Number Gems', query: { lens: 'weird', era: 'all', seasonType: 'all', prompt: 'absurd shooting nights, bench eruptions, and bizarre box scores' } },
+    { id: 'draft-steals-money', label: 'Draft Steals & Bargains', query: { lens: 'money', era: 'all', seasonType: 'all', prompt: 'late-round steals, underpaid stars, and front-office irony' } },
+    { id: 'clutch-buzzers', label: 'Deep Buzzer Beaters', query: { lens: 'long_buzzer_beaters', era: 'all', seasonType: 'all', prompt: 'improbable deep buzzer beaters and dramatic final-second shots' } },
+    { id: 'arenas-jerseys', label: 'Arenas & Jersey Lore', query: { lens: 'culture', era: 'all', seasonType: 'all', prompt: 'forgotten NBA arenas, crowded jersey numbers, and franchise lifers' } },
+    { id: '2000s-legacy', label: '2000s Legends & MVP Races', query: { lens: 'playoffs', era: '2000s', seasonType: 'all', prompt: 'iconic 2000s scoring duels, playoff risers, and MVP debates' } },
+  ],
+};
+
 function renderPitches(data) {
-  if (!data?.pitches?.length) return '<p class="quiet">No mined pitches cached for today yet. Click <b>Mine stories with Jev</b> to score Warehouse classics, upsets, and MVP races and verify winners on Basketball-Reference.</p>';
-  return `<p class="quiet small">${data.jevChecked ? `Jev (${esc(data.model || 'jev-1.16')}) screened ${data.screened || data.pitches.length} Warehouse candidates · Cost $${(data.cost || 0).toFixed(4)}` : 'Deterministic Warehouse preview (set OPENROUTER_API_KEY for Jev scoring).'}</p>
-    <ul class="list">${data.pitches.map(p => `<li><span>
-      <b>${esc(p.title)}</b> <span class="badge ${p.grounded === 'verified' || p.grounded === 'warehouse-verified' ? 'badge-ok' : 'badge-warn'}">${esc(p.grounded === 'verified' ? 'BRef/Jev verified' : p.grounded === 'warehouse-verified' ? 'Warehouse/Jev verified' : p.grounded || 'warehouse')}</span><br>
-      <span class="quiet small">${esc([p.category, p.pillar, p.format, p.scores && `Strength ${p.scores.strength}/3 · Culture ${Math.round(p.scores.culture * 100)}% · Debate ${Math.round(p.scores.debate * 100)}%`].filter(Boolean).join(' · '))}</span><br>
-      <span>${esc(p.body.split('\n')[0])}</span>
-    </span><span class="row">${p.url ? `<a href="${href(p.url)}" target="_blank" rel="noopener">BRef</a>` : ''}${ideaBtn(p.title, p.body, p.pillar || 'talk')}</span></li>`).join('')}</ul>`;
+  if (data?.error) return `<div class="warn"><p>${esc(data.error)}</p></div>`;
+  if (data?.warning) {
+    return `<div class="warn"><p>${esc(data.warning)}</p><div class="row" style="margin-top:6px"><button type="button" data-alch-action="clear">Clear filters</button></div></div>`;
+  }
+  if (!data?.pitches?.length) {
+    if (data?.exhaustedSeen) {
+      return `<div class="empty"><p><b>All matching stories for ${esc(data.query?.summary || 'this filter')} have already been shown or handled</b> (${esc(data.skippedSeen)} skipped).</p>
+        <div class="row" style="margin-top:6px">
+          <button type="button" class="main" data-alch-action="include-seen">Include previously seen</button>
+          <button type="button" data-alch-action="reset-seen">Reset seen history</button>
+          <button type="button" data-alch-action="clear">Clear filters</button>
+        </div></div>`;
+    }
+    if (data?.query) {
+      return `<div class="empty"><p>No NBA Warehouse matches for <b>${esc(data.query.summary)}</b>. Try widening the era, clearing a player/team filter, or switching to <b>Fresh mix</b>.</p>
+        <div class="row" style="margin-top:6px">
+          <button type="button" class="main" data-alch-action="broaden">Broaden to Fresh mix</button>
+          <button type="button" data-alch-action="clear">Clear filters</button>
+        </div></div>`;
+    }
+    return `<div class="empty"><p>Enter an angle, pick a lens, filter by player, team, or era, or click a quick preset above to mine fresh NBA Warehouse stories. Each run skips stories you have already seen.</p></div>`;
+  }
+
+  const metaParts = [
+    data.query?.summary ? `Query: ${data.query.summary}` : '',
+    data.jevChecked
+      ? `Jev (${data.model || 'jev-1.16'}) screened ${data.screened || data.pitches.length} candidates · $${(data.cost || 0).toFixed(4)}`
+      : `Warehouse preview · ${data.screened || data.pitches.length} candidates (set OPENROUTER_API_KEY for Jev scoring)`,
+    data.skippedSeen ? `${data.skippedSeen} seen skipped` : '',
+  ].filter(Boolean);
+
+  return `<div class="alch-results-bar">
+      <div class="alch-results-meta">
+        <b>${data.pitches.length} ${data.pitches.length === 1 ? 'story pitch' : 'story pitches'}</b>
+        <span class="quiet small">${esc(metaParts.join(' · '))}</span>
+        ${data.note ? `<span class="badge badge-warn">${esc(data.note)}</span>` : ''}
+      </div>
+      <div class="row">
+        <button type="button" data-alch-action="more">Mine another batch</button>
+        <button type="button" class="plain" data-alch-action="dismiss-all">Dismiss shown</button>
+      </div>
+    </div>
+    <ul class="list alch-list">${data.pitches.map(p => {
+      const groundBadge = p.grounded === 'verified'
+        ? '<span class="badge badge-ok">BRef/Jev verified</span>'
+        : p.grounded === 'warehouse-verified'
+          ? '<span class="badge badge-ok">Warehouse/Jev verified</span>'
+          : `<span class="badge badge-warn">${esc(p.grounded || 'warehouse')}</span>`;
+      const scoreParts = p.scores ? [
+        p.scores.angleFit != null ? `Angle ${Math.round(p.scores.angleFit * 100)}%` : '',
+        `Strength ${p.scores.strength}/3`,
+        `Culture ${Math.round(p.scores.culture * 100)}%`,
+        `Debate ${Math.round(p.scores.debate * 100)}%`,
+      ].filter(Boolean).join(' · ') : '';
+      const subline = [p.pillar, p.format, scoreParts].filter(Boolean).join(' · ');
+      return `<li data-alch-pitch="${esc(p.id)}"><div class="alch-pitch-body">
+        <div class="alch-pitch-head"><b>${esc(p.title)}</b> <span class="badge badge-info">${esc(p.category)}</span> ${groundBadge}</div>
+        ${subline ? `<p class="quiet small alch-pitch-meta">${esc(subline)}</p>` : ''}
+        <p class="alch-pitch-summary">${esc(String(p.body || '').split('\n')[0])}</p>
+      </div><div class="row alch-pitch-actions">
+        ${p.url ? `<a href="${href(p.url)}" target="_blank" rel="noopener" aria-label="Basketball-Reference source for ${esc(p.title)}">BRef</a>` : ''}
+        ${ideaBtn(p.title, p.body, p.pillar || 'talk', 'Save as idea', undefined, { alchemistPitch: p.id, series: p.format || '' })}
+        <button type="button" class="plain" data-alch-dismiss="${esc(p.id)}" aria-label="Dismiss: ${esc(p.title)}">Dismiss</button>
+      </div></li>`;
+    }).join('')}</ul>`;
 }
 
 function renderFranchiseCard(r) {
@@ -594,13 +708,345 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           </table></div>`;
         }).catch(() => {});
       } else if (name === 'alchemist') {
-        panel.innerHTML = `<div class="row" style="margin-bottom:14px"><button class="main" id="mine">Mine stories with Jev</button><span class="quiet small">2-stage Jev chain: scores Warehouse anomalies + On This Day classics, verifies winners on Basketball-Reference.</span></div><div id="va-out"><p class="quiet">Loading cached pitches…</p></div>`;
-        const show = data => { const out = $('#va-out', panel); out.innerHTML = renderPitches(data); wireIdeas(out); };
-        api(`vault/pitches?day=${encodeURIComponent(S.today.slice(5))}`).then(show).catch(() => show(null));
-        $('#mine', panel).onclick = async e => {
-          const data = await act(e.target, () => api('vault/mine', { day: S.today.slice(5), limit: 6 }), 'Story Alchemist finished');
-          if (data) show(data);
+        const defaultDay = S.today.slice(5);
+        const opts = ALCHEMIST_DEFAULT_OPTIONS;
+        panel.innerHTML = `<section class="vault-card alch-workbench" aria-labelledby="va-heading">
+          <div class="head" style="margin:0 0 8px">
+            <div>
+              <h2 id="va-heading" style="margin:0">Story Alchemist</h2>
+              <p class="quiet small" style="margin:3px 0 0">Steer Warehouse mining by angle, lens, player, team, or era. Each run rotates deeper across all 23 sources and skips stories you have already seen.</p>
+            </div>
+            <div class="row">
+              <button type="button" id="va-surprise">Surprise me</button>
+              <button type="button" class="plain" id="va-clear">Reset filters</button>
+            </div>
+          </div>
+          <div class="alch-presets" role="group" aria-label="Quick story presets">
+            <span class="quiet small">Quick angles:</span>
+            ${opts.presets.map((pr, idx) => `<button type="button" class="pt-saved-chip" data-alch-preset="${idx}">${esc(pr.label)}</button>`).join('')}
+          </div>
+          <search aria-label="Story Alchemist filters">
+            <form id="va-form" aria-labelledby="va-heading">
+              <div class="alch-grid-primary">
+                <div class="alch-field alch-field-prompt">
+                  <label for="va-prompt">Angle or topic</label>
+                  <input type="search" id="va-prompt" name="prompt" maxlength="240" autocomplete="off" enterkeyhint="search" placeholder="e.g. playoff collapses, forgotten 90s guards, weird stat lines">
+                </div>
+                <div class="alch-field">
+                  <label for="va-lens">Lens or Warehouse category</label>
+                  <select id="va-lens" name="lens">
+                    <optgroup label="Curated lenses">
+                      ${opts.lenses.map(l => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join('')}
+                    </optgroup>
+                    <optgroup label="Specific Warehouse categories">
+                      ${opts.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}
+                    </optgroup>
+                  </select>
+                </div>
+              </div>
+              <div class="alch-grid-filters">
+                <div class="alch-field">
+                  <label for="va-player">Player</label>
+                  <input type="text" id="va-player" name="player" list="va-players" maxlength="80" autocomplete="off" spellcheck="false" placeholder="e.g. Allen Iverson, T-Mac">
+                </div>
+                <div class="alch-field">
+                  <label for="va-team">Team or franchise</label>
+                  <input type="text" id="va-team" name="team" list="va-teams" maxlength="80" autocomplete="off" spellcheck="false" placeholder="e.g. Knicks, SuperSonics">
+                </div>
+                <div class="alch-field">
+                  <label for="va-era">Era</label>
+                  <select id="va-era" name="era">
+                    ${opts.eras.map(er => `<option value="${esc(er.id)}">${esc(er.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="alch-field">
+                  <label for="va-stage">Stage</label>
+                  <select id="va-stage" name="seasonType">
+                    <option value="all">All games</option>
+                    <option value="Playoffs">Playoffs only</option>
+                    <option value="Regular">Regular season</option>
+                  </select>
+                </div>
+                <div class="alch-field alch-field-limit">
+                  <label for="va-limit">Pitches</label>
+                  <select id="va-limit" name="limit">
+                    <option value="4">4</option>
+                    <option value="6" selected>6</option>
+                    <option value="8">8</option>
+                    <option value="10">10</option>
+                  </select>
+                </div>
+                <div class="alch-submit-wrap">
+                  <button type="submit" class="main" id="mine">Mine stories</button>
+                </div>
+              </div>
+              <details class="alch-more">
+                <summary>More options &amp; recent runs <span class="quiet small" id="va-seen-badge"></span></summary>
+                <div class="alch-more-body">
+                  <fieldset class="alch-options">
+                    <legend>Calendar anchor &amp; history</legend>
+                    <div class="row alch-more-row">
+                      <div class="alch-day-field">
+                        <label for="va-day">On This Day (MM-DD)</label>
+                        <div class="row">
+                          <input type="text" id="va-day" name="day" value="${esc(defaultDay)}" maxlength="5" inputmode="numeric" pattern="(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])" placeholder="MM-DD" aria-describedby="va-day-hint" style="width:82px">
+                          <button type="button" class="plain" id="va-day-today">Today</button>
+                          <button type="button" class="plain" id="va-day-any">Any day</button>
+                        </div>
+                        <span id="va-day-hint" class="quiet small">Leave blank for pure evergreen mining.</span>
+                      </div>
+                      <div class="alch-checks">
+                        <label class="alch-check" for="va-skip-seen"><input type="checkbox" id="va-skip-seen" name="skipSeen" checked> Skip stories already seen</label>
+                        <label class="alch-check" for="va-use-bref"><input type="checkbox" id="va-use-bref" name="useBref" checked> Verify top winners on Basketball-Reference</label>
+                      </div>
+                      <div class="alch-seen-controls">
+                        <span class="quiet small" id="va-seen-detail">0 seen</span>
+                        <button type="button" class="plain" id="va-reset-seen">Reset seen history</button>
+                      </div>
+                    </div>
+                  </fieldset>
+                  <div id="va-recent" class="alch-recent"></div>
+                </div>
+              </details>
+            </form>
+          </search>
+          <datalist id="va-players"></datalist>
+          <datalist id="va-teams"></datalist>
+        </section>
+        <div id="va-out" aria-live="polite"><p class="quiet">Loading cached pitches…</p></div>`;
+
+        const form = $('#va-form', panel);
+        const out = $('#va-out', panel);
+        const seenBadge = $('#va-seen-badge', panel);
+        const seenDetail = $('#va-seen-detail', panel);
+        const recentWrap = $('#va-recent', panel);
+        const mineBtn = $('#mine', panel);
+        let userTouchedForm = false;
+        let activeData = null;
+        let reqSeq = 0;
+
+        form.addEventListener('input', () => { userTouchedForm = true; });
+        form.addEventListener('change', () => { userTouchedForm = true; });
+
+        // Lazily hydrate native datalists for fast, accessible player & franchise suggestions
+        api('vault/players').then(dir => {
+          const dl = $('#va-players', panel);
+          if (!dl?.isConnected) return;
+          const names = new Set();
+          for (const row of (dir?.players || []).slice(0, 400)) if (row?.[1]) names.add(row[1]);
+          for (const name of Object.values(dir?.aliases || {})) names.add(name);
+          dl.innerHTML = [...names].map(n => `<option value="${esc(n)}"></option>`).join('');
+        }).catch(() => {});
+
+        api('vault/franchises').then(reg => {
+          const dl = $('#va-teams', panel);
+          if (!dl?.isConnected) return;
+          const names = new Set();
+          for (const f of reg?.franchises || []) {
+            if (f.currentName) names.add(f.currentName);
+            for (const er of f.eras || []) if (er.name) names.add(er.name);
+          }
+          dl.innerHTML = [...names].map(n => `<option value="${esc(n)}"></option>`).join('');
+        }).catch(() => {});
+
+        const updateSeenUi = seen => {
+          const total = seen?.total || 0;
+          const parts = [
+            seen?.shown ? `${seen.shown} shown` : '',
+            seen?.saved ? `${seen.saved} saved` : '',
+            seen?.dismissed ? `${seen.dismissed} dismissed` : '',
+          ].filter(Boolean);
+          seenBadge.textContent = total ? `· ${total} seen` : '';
+          seenDetail.textContent = total ? `${total} tracked (${parts.join(', ')})` : 'No seen history yet';
         };
+
+        const renderRecent = runs => {
+          if (!runs?.length) { recentWrap.innerHTML = ''; return; }
+          recentWrap.innerHTML = `<span class="quiet small">Recent runs:</span> ${runs.slice(0, 6).map(r =>
+            `<button type="button" class="pt-saved-chip" data-alch-run="${esc(r.runId)}" title="${esc(r.generatedAt || '')}">${esc(r.label)} <small>(${r.count})</small></button>`
+          ).join('')}`;
+          $$('[data-alch-run]', recentWrap).forEach(btn => {
+            btn.onclick = async () => {
+              const run = await act(btn, () => api(`vault/pitches?runId=${encodeURIComponent(btn.dataset.alchRun)}`));
+              if (run) {
+                syncFormFromQuery(run.query);
+                show(run);
+              }
+            };
+          });
+        };
+
+        const syncFormFromQuery = q => {
+          if (!q) return;
+          $('#va-prompt', form).value = q.prompt || '';
+          const lensEl = $('#va-lens', form);
+          if (q.lens && [...lensEl.options].some(o => o.value === q.lens)) lensEl.value = q.lens;
+          $('#va-player', form).value = q.player || '';
+          $('#va-team', form).value = q.team || '';
+          const eraEl = $('#va-era', form);
+          if (q.era && [...eraEl.options].some(o => o.value === q.era)) eraEl.value = q.era;
+          const stageEl = $('#va-stage', form);
+          if (q.seasonType && [...stageEl.options].some(o => o.value === q.seasonType)) stageEl.value = q.seasonType;
+          const limEl = $('#va-limit', form);
+          if (q.limit && [...limEl.options].some(o => o.value === String(q.limit))) limEl.value = String(q.limit);
+          if (q.day !== undefined) $('#va-day', form).value = q.day || '';
+          if (q.skipSeen !== undefined) $('#va-skip-seen', form).checked = Boolean(q.skipSeen);
+          if (q.useBref !== undefined) $('#va-use-bref', form).checked = Boolean(q.useBref);
+        };
+
+        const readFormPayload = (overrides = {}) => ({
+          prompt: $('#va-prompt', form).value.trim(),
+          lens: $('#va-lens', form).value,
+          player: $('#va-player', form).value.trim(),
+          team: $('#va-team', form).value.trim(),
+          era: $('#va-era', form).value,
+          seasonType: $('#va-stage', form).value,
+          limit: Number($('#va-limit', form).value) || 6,
+          day: $('#va-day', form).value.trim(),
+          skipSeen: $('#va-skip-seen', form).checked,
+          useBref: $('#va-use-bref', form).checked,
+          ...overrides,
+        });
+
+        const clearFilters = () => {
+          userTouchedForm = true;
+          syncFormFromQuery({
+            prompt: '', lens: 'mix', player: '', team: '', era: 'all',
+            seasonType: 'all', limit: 6, day: defaultDay, skipSeen: true, useBref: true,
+          });
+        };
+
+        const runMine = async (triggerBtn, overrides = {}, { syncReturned = false } = {}) => {
+          const dayInput = $('#va-day', form);
+          if (dayInput.value.trim() && !dayInput.checkValidity()) {
+            const details = dayInput.closest('details');
+            if (details) details.open = true;
+            dayInput.reportValidity();
+            dayInput.focus();
+            return;
+          }
+          const payload = readFormPayload(overrides);
+          const mySeq = ++reqSeq;
+          const desc = [
+            payload.surprise ? 'Rolling a surprise theme' : (payload.player || payload.team || payload.prompt || payload.lens),
+            payload.era && payload.era !== 'all' ? payload.era : '',
+          ].filter(Boolean).join(' · ');
+          const stop = showVaultLoading(out, `Mining NBA Warehouse${desc ? ` (${desc})` : ''} and scoring candidates`, 'usually 2–6s');
+          const data = await act(triggerBtn || mineBtn, () => api('vault/mine', payload));
+          stop();
+          if (mySeq !== reqSeq || !out.isConnected) return;
+          if (!data) {
+            out.innerHTML = activeData ? renderPitches(activeData) : renderPitches(null);
+            wireOut();
+            return;
+          }
+          if (syncReturned && data.query) syncFormFromQuery(data.query);
+          show(data);
+          if (data.pitches?.length) toast(`Mined ${data.pitches.length} fresh ${data.pitches.length === 1 ? 'story' : 'stories'}`);
+        };
+
+        const wireOut = () => {
+          wireIdeas(out, () => {
+            if (activeData?.seen) {
+              activeData.seen = { ...activeData.seen, total: (activeData.seen.total || 0) + 1, saved: (activeData.seen.saved || 0) + 1 };
+              updateSeenUi(activeData.seen);
+            }
+          });
+          $$('[data-alch-dismiss]', out).forEach(btn => {
+            btn.onclick = async () => {
+              const id = btn.dataset.alchDismiss;
+              const li = btn.closest('[data-alch-pitch]');
+              const rows = $$('[data-alch-pitch]', out);
+              const idx = rows.indexOf(li);
+              const res = await act(btn, () => api('vault/pitches/dismiss', { ids: [id], how: 'dismissed' }));
+              if (!res) return;
+              if (activeData?.pitches) activeData.pitches = activeData.pitches.filter(p => p.id !== id);
+              if (res.seen) updateSeenUi(res.seen);
+              li?.remove();
+              const remaining = $$('[data-alch-pitch]', out);
+              if (!remaining.length) {
+                out.innerHTML = renderPitches(activeData);
+                wireOut();
+                mineBtn.focus({ preventScroll: true });
+              } else {
+                const nextBtn = $('button', remaining[Math.min(idx, remaining.length - 1)]);
+                nextBtn?.focus({ preventScroll: true });
+              }
+            };
+          });
+          $$('[data-alch-action]', out).forEach(btn => {
+            btn.onclick = async () => {
+              const a = btn.dataset.alchAction;
+              if (a === 'more') return runMine(btn);
+              if (a === 'clear') { clearFilters(); $('#va-prompt', form).focus(); return; }
+              if (a === 'broaden') {
+                syncFormFromQuery({ lens: 'mix', era: 'all', seasonType: 'all' });
+                return runMine(btn, { lens: 'mix', era: 'all', seasonType: 'all' });
+              }
+              if (a === 'include-seen') {
+                $('#va-skip-seen', form).checked = false;
+                return runMine(btn, { skipSeen: false });
+              }
+              if (a === 'reset-seen') {
+                const res = await act(btn, () => api('vault/pitches/reset', {}), 'Seen history cleared');
+                if (res) {
+                  updateSeenUi({ total: 0, shown: 0, saved: 0, dismissed: 0 });
+                  return runMine(mineBtn);
+                }
+              }
+              if (a === 'dismiss-all') {
+                const ids = $$('[data-alch-pitch]', out).map(li => li.dataset.alchPitch);
+                if (!ids.length) return;
+                const res = await act(btn, () => api('vault/pitches/dismiss', { ids, how: 'dismissed' }), `Dismissed ${ids.length} stories`);
+                if (res) {
+                  if (activeData) activeData.pitches = [];
+                  if (res.seen) updateSeenUi(res.seen);
+                  out.innerHTML = renderPitches(activeData);
+                  wireOut();
+                }
+              }
+            };
+          });
+        };
+
+        const show = data => {
+          activeData = data;
+          out.innerHTML = renderPitches(data);
+          updateSeenUi(data?.seen);
+          renderRecent(data?.recentRuns);
+          wireOut();
+        };
+
+        form.onsubmit = e => {
+          e.preventDefault();
+          runMine(mineBtn);
+        };
+        $('#va-prompt', form).addEventListener('keydown', e => {
+          if (e.isComposing && e.key === 'Enter') e.preventDefault();
+        });
+        $('#va-surprise', panel).onclick = e => runMine(e.target, { surprise: true }, { syncReturned: true });
+        $('#va-clear', panel).onclick = clearFilters;
+        $('#va-day-today', panel).onclick = () => { $('#va-day', form).value = defaultDay; userTouchedForm = true; };
+        $('#va-day-any', panel).onclick = () => { $('#va-day', form).value = ''; userTouchedForm = true; };
+        $('#va-reset-seen', panel).onclick = async e => {
+          const res = await act(e.target, () => api('vault/pitches/reset', {}), 'Seen history cleared');
+          if (res) updateSeenUi({ total: 0, shown: 0, saved: 0, dismissed: 0 });
+        };
+        $$('[data-alch-preset]', panel).forEach(btn => {
+          btn.onclick = () => {
+            const preset = opts.presets[Number(btn.dataset.alchPreset)];
+            if (!preset) return;
+            userTouchedForm = true;
+            syncFormFromQuery({ player: '', team: '', ...preset.query });
+            runMine(btn, { player: '', team: '', ...preset.query });
+          };
+        });
+
+        api(`vault/pitches?day=${encodeURIComponent(defaultDay)}`).then(data => {
+          if (!out.isConnected) return;
+          if (!userTouchedForm && data?.query) syncFormFromQuery(data.query);
+          show(data);
+        }).catch(() => show(null));
       } else if (name === 'records') {
         const RECORD_LABELS = {
           top_scoring: 'Top scoring games',
