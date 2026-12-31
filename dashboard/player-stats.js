@@ -26,6 +26,8 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
       highs: Object.fromEntries(highKeys.map(k => [k, best(log,k)])),
       thresholds: [30,40,50].map(n => log.filter(g => g.pts >= n).length),
       games: log.length,
+      dates: log.map(g => g.date).filter(Boolean),
+      scoredGames: log.filter(g => finite(g.pts)).length,
     };
     for (const stint of groups(log, g => [g.yr,g.franchise ?? g.tm].join('/'))) {
       const { yr, franchise, tm } = stint[0];
@@ -72,7 +74,18 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
       if (ref.g!==row.g) continue;
       for (const [k,v] of Object.entries(ref)) if (finite(v) && !finite(row[k])) row[k] = v;
       row.pos ||= ref.pos;
-    } else if (!matches.length || !stints.some(r => r.yr === ref.yr)) lines.push({...ref});
+    } else if (!matches.length || !stints.some(r => r.yr === ref.yr)) {
+      lines.push({...ref});
+    } else {
+      // A new team after the warehouse cutoff is safe only when all known
+      // teams can be accounted for. A code mismatch could duplicate a stint.
+      const season = bref.filter(r => r.yr === ref.yr && r.scope === ref.scope);
+      if (ref.g > 0 && finite(ref.pts) && finite(ref.mp) &&
+          matches.every(m => season.some(r => r.tm === m.tm && r.g >= m.g))) {
+        lines.push({...ref});
+        if (ref.scope === 'Regular') updatedSeasons.add(ref.yr);
+      }
+    }
   }
   for (const r of lines) {
     // Annual ranks repeat on every traded stint. Career ranks repeat on
@@ -85,13 +98,13 @@ export function prepareStats({ games = [], context = [], stints = [], honors = [
     }
     if (!(r.pace>0)) r.pace = r.lg_pace;
     if (!(r.lg_ts>0 && r.lg_ts<1)) r.lg_ts = null;
-    r.last = games.findLast(g => g.yr===r.yr && g.scope===r.scope && (g.franchise===r.franchise || g.tm===r.tm))?.date || '';
+    r.last = games.findLast(g => g.yr===r.yr && g.scope===r.scope && (r.franchise!=null && g.franchise===r.franchise || g.tm===r.tm))?.date || '';
     r.honors = honors.filter(h => h.yr === r.yr).map(h => [h.honor,h.honor_team].filter(Boolean).join(' '));
     r.mvp = votes.find(v => v.yr === r.yr)?.share ?? (r.yr >= 1956 && stints.length ? 0 : null);
     r.poss = finite(r.mp) && finite(r.pace) ? r.mp*r.pace/48 : null;
     r.tsa = finite(r.fga) && finite(r.fta) ? r.fga + .44*r.fta : null;
   }
-  lines.sort((a,b) => a.yr-b.yr || a.last.localeCompare(b.last));
+  lines.sort((a,b) => a.yr-b.yr || (a.last || '9999').localeCompare(b.last || '9999'));
   const series = groups(games.filter(g => g.scope === 'Playoffs'), g => g.yr+'-'+g.rival).map(log => {
     const last = log.at(-1);
     return { yr:last.yr, team:last.tm, opponent:last.opponent, stage:last.stage, date:last.date,

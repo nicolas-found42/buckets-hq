@@ -77,6 +77,7 @@ function updateBanner(p) {
   if (u.mode === 'incremental') {
     const changes = [
       u.statsChanged ? (u.newGames > 0 ? `+${u.newGames} new games` : 'updated career stats') : null,
+      u.revisedArticles > 0 ? `${u.revisedArticles} revised ${u.revisedArticles === 1 ? 'story' : 'stories'}` : null,
       u.newArticles > 0 ? `+${u.newArticles} new ${u.newArticles === 1 ? 'story' : 'stories'}` : null,
     ].filter(Boolean).join(', ') || 'checked latest records';
     const updated = (u.sectionsUpdated || []).map(k => SECTION_FRIENDLY[k] || k).join(', ');
@@ -136,7 +137,7 @@ function ticker(p,regular,current) {
     fact('Win shares',num(c.ws),num(c.rate,3)+' / 48 · #'+num(ranks.wins_rank,0))+
     fact('Career PER',num(c.per),peak ? num(peak.per)+' · '+season(peak.yr) : 'Peak unrecorded')+
     fact('Titles · All-NBA · AS',[a.rings,a.selections,p.terminal.warehouse?p.allStars:null].map(n=>num(n,0)).join(' · '),num(c.mvp,3)+' MVP share')+
-    fact('Pulse & tone',signed(current.net),'Attn '+num(current.attention,0)+' · Δ '+signed(current.delta));
+    fact('Pulse & tone',signed(current.net),join([current.attention != null ? 'Attn '+num(current.attention,0) : '',current.delta != null ? 'Δ '+signed(current.delta) : '']) || current.classified+' classified');
 }
 
 function evidenceIndex(p) {
@@ -275,14 +276,24 @@ function cockpit(c, p, lens, refining) {
   const jevCount = c.items.filter(m => m.jevScored).length;
   const saved = p.terminal.mentions;
   const added = p.terminal.updateSummary?.mode === 'tone' ? p.terminal.updateSummary.newArticles : null;
-  const outcome = added == null ? '' : added ? `Added ${added}` :
+  const revised = p.terminal.updateSummary?.revisedArticles;
+  const outcome = added == null ? '' : added || revised ? join([added ? `Added ${added}` : '',revised ? `Revised ${revised}` : '']) :
     p.terminal.updateSummary.searchUnavailable ? 'Web search unavailable · Try again' : 'No new stories';
   const summary = refining ? 'Searching for interviews, broadcasts, news and fan discussions…'
     : join([outcome, `${c.n} in ${lens}`, `${saved.length} saved`]);
   return `<div class="pt-line pt-refine"><span role="status">${esc(summary)}</span>
       <button type="button" data-action="refine-tone" title="Search all years for more coverage and keep every saved story" ${refining ? 'disabled' : ''}>${refining ? 'Refining…' : 'Refine'}</button></div>
-    <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
-    <p>${c.n ? `${c.classified} of ${c.n} classified${c.classified ? ' (' + toneWord(c.net) + ')' : ''}` : 'No dated stories in this window'}${c.share > 0 ? ' · ' + shareLabel(c.share,2) + ' of indexed player mentions' : ''}</p>
+    <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),c.delta == null ? '' : 'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${c.attention == null
+      ? fact('Feed mentions',c.share == null ? '—' : num(c.monitored,0),'Shared news feed')
+      : fact('Attention',num(c.attention,0),'z '+signed(c.z))}</div>
+    <p>${c.n ? `${c.classified} of ${c.n} classified${c.classified ? ' (' + toneWord(c.net) + ')' : ''}` : 'No dated stories in this window'}</p>
+    <small>${c.share == null ? (p.terminal.monitoredCounts ? 'No shared feed coverage in this window.' : 'Update profile to measure shared feed coverage.')
+      : `${c.monitored} shared feed ${c.monitored === 1 ? 'mention' : 'mentions'}${c.share > 0 ? ' · ' + shareLabel(c.share,2) + ' of player mentions in that feed' : ''}. Player searches are excluded.`}</small>
+    <details><summary>How the scores work</summary>
+      <p>Tone uses classified stories from all saved research. ${c.reviewed} were scored by Jev and ${c.classified-c.reviewed} by keyword. ${c.outlets} source ${c.outlets === 1 ? 'site' : 'sites'} contributed.</p>
+      <p>Confidence is a guide. Medium needs 20 classified stories from 2 sites. High needs 100 from 5 sites, including 20 scored by Jev.</p>
+      <p>Attention compares mentions in the shared feed with earlier windows of the same length. When there is too little history or no variation, the feed count appears instead.</p>
+    </details>
     <div class="pt-bar">${c.mix.map((v,i)=>fill(v,chartColors[i])).join('')}</div>
     <div class="pt-grid">${axes.map((a,i)=>`<div style="color:${chartColors[i]}">${a} ${shareLabel(c.mix[i])}</div>`).join('')}</div>
     ${heading('Source split · share / net')}
@@ -606,7 +617,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
       current = pulse(t, s.lens);
       if (!key || key === 'lens') {
         el('[data-lens]').innerHTML = buttons('Time lens', 'lens', lenses, s.lens);
-        el('[data-confidence]').textContent = join([current.confidence, 'n=' + current.n, current.comparison]);
+        el('[data-confidence]').textContent = join([current.classified ? current.confidence+' tone confidence' : 'Tone unclassified', current.classified+' scored', current.comparison]);
         el('.pt-kpi').innerHTML = ticker(p, regular, current);
         part('TONE').innerHTML = cockpit(current, p, s.lens, refining);
         part('TREND').innerHTML = trends(current, p);

@@ -22,11 +22,16 @@ export function tone(items) {
   const weight = m => [1,.95,.8,.55][tiers.indexOf(m.tier)] || 1;
   const net = ratio(scored.reduce((s,m) => s+m.net*weight(m),0),scored.reduce((s,m) => s+weight(m),0));
   const mix = axes.map((_,i) => mean(scored.map(m => m.mix[i])));
-  return { net, mix, classified:scored.length, dominant:scored.length ? axes[mix.indexOf(Math.max(...mix))] : '',
+  const outlets = new Set(scored.map(m => URL.canParse(m.url)
+    ? new URL(m.url).hostname.replace(/^www\./,'') : m.source).filter(Boolean)).size;
+  const reviewed = scored.filter(m => m.jevScored).length;
+  // Conservative evidence tiers, not a statistical confidence interval.
+  const sample = Math.min(scored.length, outlets < 2 ? 0 : outlets < 5 || reviewed < 20 ? 99 : Infinity);
+  return { net, mix, classified:scored.length, outlets, reviewed, confidence:confidence(sample), dominant:scored.length ? axes[mix.indexOf(Math.max(...mix))] : '',
     split:scored.length > 1 ? spread(scored.map(m => m.net)) : null };
 }
 
-export function pulse({ mentions, census, start, end, today }, lens) {
+export function pulse({ mentions, census, monitoredCounts, start, end, today }, lens) {
   const stop = Date.parse(today);
   const debut = Date.parse(start+'-01-01');
   const from = mentions.reduce((earliest, m) => Math.min(earliest, m.at), debut);
@@ -37,19 +42,34 @@ export function pulse({ mentions, census, start, end, today }, lens) {
   const items = lifecycle.filter(m => m.at >= lo && m.at <= hi);
   const n = items.length;
   const previous = days ? lifecycle.filter(m => m.at >= lo-days*day && m.at < lo) : [];
-  const baseline = !days || n<20 || previous.length<20;
-  const base = tone(baseline ? lifecycle : previous);
   const stats = tone(items);
-  const history = Object.keys(census).map(Number).filter(t => t >= from && t <= stop);
-  const total = history.reduce((s,t) => s+(t>=lo && t<=hi ? census[t] : 0),0);
-  const bins = new Map();
-  const bin = t => Math.floor((stop-t)/day/(days || 365));
-  for (const t of history) if (bin(t)>0) bins.set(bin(t),0);
-  for (const m of lifecycle) if (bins.has(bin(m.at))) bins.set(bin(m.at),bins.get(bin(m.at))+1);
+  const prior = tone(previous);
+  const usePrior = prior.classified >= 20 && stats.classified >= 20;
+  const base = usePrior ? prior : tone(lifecycle.filter(m => m.at < lo || m.at > hi));
+  const delta = stats.net != null && base.net != null ? stats.net-base.net : null;
+  // Old saved profiles combine targeted results with the shared feed.
+  // Do not estimate a share until Update has rebuilt both counts.
+  const history = monitoredCounts ? Object.keys(census).map(Number).filter(t => t <= stop) : [];
+  const feedStart = days || lens === 'Career' ? lo : -Infinity;
+  const bins = new Map(), monitoredByYear = {};
+  let total = 0, monitored = 0;
+  for (const t of history) {
+    const count = monitoredCounts[t] || 0;
+    if (t >= feedStart && t <= hi) {
+      total += census[t];
+      monitored += count;
+      const year = new Date(t).getUTCFullYear();
+      monitoredByYear[year] = (monitoredByYear[year] || 0) + count;
+    } else if (days && t < lo) {
+      const bin = Math.floor((stop-t)/day/days);
+      bins.set(bin, (bins.get(bin) || 0) + count);
+    }
+  }
   const volumes = [...bins.values()].map(Math.log1p);
-  const volume = Math.log1p(days ? n : n*365/Math.max(365,(hi-lo)/day+1));
-  const z = volumes.length>1 && spread(volumes)>0 ? (volume-mean(volumes))/spread(volumes) : null;
-  const attention = volumes.length ? 100*mean(volumes.map(v => v<volume ? 1 : v===volume ? .5 : 0)) : null;
+  const volume = Math.log1p(monitored);
+  const comparable = total > 0 && volumes.length > 1 && spread(volumes) > 0;
+  const z = comparable ? (volume-mean(volumes))/spread(volumes) : null;
+  const attention = comparable ? 100*mean(volumes.map(v => v<volume ? 1 : v===volume ? .5 : 0)) : null;
   const clusters = groups(items,m => m.trigger).map(group => {
     const trigger = group[0].trigger;
     const old = previous.filter(m => m.trigger===trigger).length;
@@ -81,7 +101,6 @@ export function pulse({ mentions, census, start, end, today }, lens) {
       topArticles: links.slice(0, 3),
     };
   }).sort((a,b) => b.share-a.share || b.count-a.count);
-  return { ...stats, n, items, clusters, entities, z, attention, share:ratio(n,total,100),
-    delta:stats.net != null && base.net != null ? stats.net-base.net : null,
-    comparison:baseline ? 'lifecycle baseline' : 'prior window', confidence:confidence(n) };
+  return { ...stats, n, items, clusters, entities, z, attention, monitored, monitoredByYear, share:ratio(monitored,total,100),
+    delta, comparison:delta == null ? '' : usePrior ? 'prior window' : 'other periods' };
 }

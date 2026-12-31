@@ -70,7 +70,7 @@ test('rolling windows keep late coverage separate from a retired career and coll
   assert.equal(recent.items[0].period,'Retrospective');
   assert.equal(recent.entities[0].name,'Kobe Bryant');
   assert.equal(recent.share,50);
-  assert.equal(recent.comparison,'lifecycle baseline');
+  assert.equal(recent.comparison,'other periods');
   assert.equal(pulse(data,'Career').n,1);
   assert.equal(pulse(data,'Full lifecycle').n,2);
   const laterDebut = { ...data, start: 2004 };
