@@ -27,14 +27,13 @@ export function coverage(briefs, select, choices, modes) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes('--audit')) {
     console.log(JSON.stringify(await audit(JSON.parse(readFileSync(0,'utf8'))),null,2));
-    process.exitCode=0;
   } else {
-  const base = process.argv.includes('--checkout') ? process.argv[process.argv.indexOf('--checkout')+1] : '.';
-  const { principlesFor,loadPrinciples } = await import(pathToFileURL(resolve(base,'lib/creative-lessons.mjs')));
-  const { MEDIA,choicesFor } = await import(pathToFileURL(resolve(base,'studio/genres.mjs')));
-  const {briefs} = JSON.parse(readFileSync(0,'utf8'));
-  const inputs = createHash('sha256').update(JSON.stringify([briefs,loadPrinciples()])).digest('hex');
-  console.log(JSON.stringify({inputs, coverage:coverage(briefs,principlesFor,choicesFor,Object.keys(MEDIA))},null,2));
+    const base = process.argv.includes('--checkout') ? process.argv[process.argv.indexOf('--checkout')+1] : '.';
+    const { principlesFor,loadPrinciples } = await import(pathToFileURL(resolve(base,'lib/creative-lessons.mjs')));
+    const { MEDIA,choicesFor } = await import(pathToFileURL(resolve(base,'studio/genres.mjs')));
+    const {briefs} = JSON.parse(readFileSync(0,'utf8'));
+    const inputs = createHash('sha256').update(JSON.stringify([briefs,loadPrinciples()])).digest('hex');
+    console.log(JSON.stringify({inputs, coverage:coverage(briefs,principlesFor,choicesFor,Object.keys(MEDIA))},null,2));
   }
 }
 

@@ -108,3 +108,28 @@ test('experimental report carries failures, distinct votes, cost and uncertainty
   runs[1][1].facets={cover:'before'};
   await assert.rejects(audit({assignments,runs}),/Invalid cover/);
 });
+
+test('direct drafts keep the requested family, with a genre fallback for a bare pitch',async()=>{
+  const {addIdea}=await import('../lib/store.mjs');
+  const make=opts=>addIdea({title:'The forgotten substitution',treatment:'history',...opts});
+  assert.equal((await make({})).pillar,'history');
+  assert.equal((await make({series:'Wrong Number'})).pillar,'meme');
+  assert.equal((await make({pillar:'story'})).pillar,'story');
+  assert.equal((await make({treatment:undefined})).pillar,'meme');
+});
+
+const {careerPair}=await import('../lib/editorial-evidence.mjs');
+test('career scoring assignments attach only two exact player records and leave season comparisons alone',async()=>{
+  const query='Compare Aaron Sample and Brian Example on career points per 75 possessions';
+  const resolve=async names=>({matches:Object.fromEntries(names.map((name,i)=>[name,[{name,personId:i+1}]]))});
+  assert.deepEqual(await careerPair(query,resolve),[1,2]);
+  assert.equal(await careerPair(query.replace('career','rookie'),resolve),null);
+  assert.equal(await careerPair(query,async()=>({matches:{}})),null);
+});
+
+test('an unresolved career comparison stays saved for research instead of silently changing periods',async()=>{
+  const {addIdea}=await import('../lib/store.mjs');
+  const {checkEvidence}=await import('../lib/editorial-evidence.mjs');
+  const idea=await addIdea({title:'Compare career scoring per 75 possessions',treatment:'comparison'});
+  await assert.rejects(checkEvidence(idea),/Research hold/);
+});
