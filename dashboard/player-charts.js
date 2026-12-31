@@ -72,7 +72,7 @@ export function timeline(profile, pulse, state) {
   const years = Array.from({length:Math.max(1,Math.min(150,final-first+1))},(_,i)=>{
     const year=first+i, row=annual.find(r=>r.yr===year), items=byYear.get(year)||[];
     const cluster=groups(items,m=>m.trigger).sort((a,b)=>b.length-a.length)[0]?.[0].trigger;
-    return { year, row, value:row?.[metric], n:items.length, ...tone(items), cluster,
+    return { year, row, value:row?.[metric], n:pulse.monitoredByYear[year] || 0, ...tone(items), cluster,
       pins:events.filter(([y])=>y===year).map(([,s])=>s) };
   });
   const values = years.map(y=>y.value).filter(finite);
@@ -83,7 +83,7 @@ export function timeline(profile, pulse, state) {
   const digits=metric==='rate'?3:1;
   const html = `<div class="pt-controls">${buttons('Performance overlay','metric',Object.keys(metrics),state.metric)}
     ${buttons('Chart span','span',['Career','Full lifecycle'],state.span)}</div>
-    <div class="pt-controls"><b class="pt-amber">${state.metric} · season end</b><b class="pt-cyan">▥ Mentions · peak ${maxN===1 && !pulse.n ? 0 : maxN}</b><span>± Tone · dotted below 20</span>
+    <div class="pt-controls"><b class="pt-amber">${state.metric} · season end</b><b class="pt-cyan">▥ Shared feed · peak ${pulse.share == null ? '—' : Math.max(...years.map(y=>y.n))}</b><span>± All research · dotted below 20 scored</span>
     ${peak?'<span>Shaded · best five years by WS</span>':''}</div>
     <svg class="pt-plot" viewBox="0 0 1000 235" role="img" aria-label="Career output, relative coverage and net tone">
     ${peak?`<rect x="${x(peak.yr-first)-step*.4}" y="49" width="${step*4.8}" height="150" fill="#fff0c9"/>`:''}
@@ -92,7 +92,7 @@ export function timeline(profile, pulse, state) {
       const prev=years[i-1], height=150*v.n/maxN, color=v.net>=0?'#208241':'#ae2245';
       return `<rect x="${x(i)-Math.min(16,step*.34)}" width="${Math.min(32,step*.68)}" y="${199-height}" height="${height}" fill="#87baf1"/>
       ${finite(v.value)?`<circle cx="${x(i)}" cy="${y(v.value)}" r="3" fill="var(--plot)"/>${finite(prev?.value)?`<path d="M${x(i-1)} ${y(prev.value)}L${x(i)} ${y(v.value)}" stroke="var(--plot)" stroke-width="2.5"/>`:''}`:''}
-      ${finite(v.net)?`<circle cx="${x(i)}" cy="${toneY(v.net)}" r="4" fill="${color}"/>${finite(prev?.net)?`<path d="M${x(i-1)} ${toneY(prev.net)}L${x(i)} ${toneY(v.net)}" stroke="${color}" stroke-width="2" stroke-dasharray="${Math.min(v.n,prev.n)<20?'4 4':'none'}"/>`:''}`:''}
+      ${finite(v.net)?`<circle cx="${x(i)}" cy="${toneY(v.net)}" r="4" fill="${color}"/>${finite(prev?.net)?`<path d="M${x(i-1)} ${toneY(prev.net)}L${x(i)} ${toneY(v.net)}" stroke="${color}" stroke-width="2" stroke-dasharray="${Math.min(v.classified,prev.classified)<20?'4 4':'none'}"/>`:''}`:''}
       ${v.pins.length?`<text x="${x(i)}" y="40" text-anchor="middle">${esc(Array.from(v.pins[0])[0])}</text>`:''}
       ${i%Math.ceil(years.length/11)===0?`<text x="${x(i)}" y="222" text-anchor="middle">${v.year}</text>`:''}`;
     }).join('')}
@@ -107,7 +107,7 @@ export function timeline(profile, pulse, state) {
       const v=years[i];
       slider.value=i;
       svg.querySelector('[data-cursor]').setAttribute('d',`M${x(i)} 42V201`);
-      el.querySelector('output').textContent=[v.year,v.row?.age && 'Age '+v.row.age,v.row?.tm,state.metric+' '+num(v.value,digits),'n='+v.n,'Tone '+signed(v.net),v.cluster,...v.pins].filter(Boolean).join(' · ');
+      el.querySelector('output').textContent=[v.year,v.row?.age && 'Age '+v.row.age,v.row?.tm,state.metric+' '+num(v.value,digits),'Shared feed '+(pulse.share == null ? '—' : v.n),'Tone '+signed(v.net),v.cluster,...v.pins].filter(Boolean).join(' · ');
     }
     slider.oninput=()=>inspect(+slider.value);
     svg.onpointermove=e=>{
