@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from './helper.mjs';
 import { tone } from '../dashboard/player-pulse.js';
-import { evidenceStatus } from '../dashboard/player-slots.js';
+import { evidenceStatus, sections } from '../dashboard/player-slots.js';
 const { playerTranscripts } = await import('../lib/player-transcripts.mjs');
 const { setProfileLlmRunner } = await import('../lib/profile-llm.mjs');
 const { planResearch, investigate, researchStatus, startResearch, newspaperSearch } = await import('../lib/player-investigation.mjs');
@@ -206,12 +206,39 @@ test('a saved verification cannot supersede a profile changed while research was
   assert.equal(db.getSavedPlayerProfile(key).profile.terminal.ref.facts.Tactics.text,'More recent analysis');
 });
 
-test('a failed verification leaves the full article available for reuse without paying to reopen it',async t=>{
-  const key=prepare(8513);
+function prepareTactics(id) {
+  const key=prepare(id);
   const rec=db.getSavedPlayerProfile(key);
-  const {sections}=await import('../dashboard/player-slots.js');
   for(const slot of Object.values(sections).flat()) if(slot!=='Tactics') rec.profile.terminal.ref.facts[slot]={text:'Reference',url:'https://reference.example.org'};
   db.savePlayerProfile(rec);
+  return key;
+}
+
+test('an unread search snippet stays a lead until a retry opens the article',async t=>{
+  const key=prepareTactics(8515);
+  const attempts=[];
+  setProfileLlmRunner(async()=>({data:{sourceId:'S1',text:'Test Wing ran the high pick and roll with his center.'}}));
+  t.after(()=>setProfileLlmRunner(null));
+  const options={...mock,jevAsk:answer,pageReader:async url=>{
+    attempts.push(url);
+    if (attempts.length<3) throw Error('Article unavailable');
+    return lead;
+  }};
+  const first=await investigate(key,options);
+  assert.equal(first.added,1);
+  assert.equal(first.verified,0);
+  const retry=await investigate(key,options);
+  assert.deepEqual([retry.verified,retry.reads,retry.writes],[0,1,0]);
+  assert.match(retry.message,/could not open/i);
+  assert.equal(db.getSavedPlayerProfile(key).profile.terminal.ref.facts.Tactics.text,'An unsupported claim');
+  const recovered=await investigate(key,options);
+  assert.deepEqual(attempts,[lead.url,lead.url,lead.url]);
+  assert.equal(recovered.verified,1);
+  assert.equal(recovered.added,0);
+});
+
+test('a failed verification leaves the full article available for reuse without paying to reopen it',async t=>{
+  const key=prepareTactics(8513);
   setProfileLlmRunner(async()=>({data:{sourceId:'S1',text:'Test Wing ran the high pick and roll with his center.'}}));
   t.after(()=>setProfileLlmRunner(null));
   const failed=await investigate(key,{...mock,jevAsk:async(s,q)=>{if(q.g_0)throw Error('Jev unavailable');return answer(s,q);}});
@@ -222,11 +249,7 @@ test('a failed verification leaves the full article available for reuse without 
 });
 
 test('fresh reporting gets a place beside archived pages after conflicting reports',async t=>{
-  const key=prepare(8514);
-  const rec=db.getSavedPlayerProfile(key);
-  const {sections}=await import('../dashboard/player-slots.js');
-  for(const slot of Object.values(sections).flat()) if(slot!=='Tactics') rec.profile.terminal.ref.facts[slot]={text:'Reference',url:'https://reference.example.org'};
-  db.savePlayerProfile(rec);
+  const key=prepareTactics(8514);
   setProfileLlmRunner(async()=>({data:{sourceId:'S1',text:'Test Wing ran the high pick and roll with his center.'}}));
   t.after(()=>setProfileLlmRunner(null));
   const pageReader=async url=>({...lead,url});
@@ -239,4 +262,31 @@ test('fresh reporting gets a place beside archived pages after conflicting repor
   assert.match(initial.message,/disagree/);
   const next=await investigate(key,{...mock,searchWeb:async()=>({results:[{...lead,url:lead.url+'3'}]}),pageReader,jevAsk:answer});
   assert.equal(next.reads,1);
+});
+
+test('catalog descriptions stay out of subsequent verification even when no other leads exist',async t=>{
+  const key=prepareTactics(8516);
+  const reader=async()=>({response:{docs:[{identifier:'account-1',title:name+' season review',description:text}]},results:[]});
+  const options={...mock,archiveReader:reader,searchWeb:async()=>({results:[]}),jevAsk:answer};
+  setProfileLlmRunner(async()=>({data:{sourceId:'S1',text:'Test Wing ran the high pick and roll with his center.'}}));
+  t.after(()=>setProfileLlmRunner(null));
+  assert.equal((await investigate(key,options)).added,1);
+  const next=await investigate(key,options);
+  assert.deepEqual([next.reads,next.writes,next.verified],[0,0,0]);
+});
+
+test('resuming an older checkpoint cannot verify a page with unknown origin',async t=>{
+  const key=prepareTactics(8517);
+  const plan=planResearch(key);
+  // Older jobs stored both snippets and fetched articles as unmarked pages.
+  db.setKv('player_investigation/'+key,{id:'legacy',plan,objective:plan.objective,status:'paused',
+    step:5,attempts:[],leads:[{...lead,investigationSlot:plan.slot}],pages:[{...lead,id:'S1',investigationSlot:plan.slot}],
+    verified:0,reads:0,searches:3,jev:1,writes:0,cost:0});
+  setProfileLlmRunner(async()=>({data:{sourceId:'S1',text:'Test Wing ran the high pick and roll with his center.'}}));
+  t.after(()=>setProfileLlmRunner(null));
+  const resumed=await investigate(key,{...mock,jevAsk:answer,pageReader:async()=>{throw Error('offline');}});
+  assert.equal(resumed.verified,0);
+  assert.equal(resumed.writes,0);
+  assert.equal(resumed.added,1);
+  assert.equal(resumed.searches,3);
 });
