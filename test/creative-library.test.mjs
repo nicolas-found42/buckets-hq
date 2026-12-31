@@ -133,3 +133,36 @@ test('an unresolved career comparison stays saved for research instead of silent
   const idea=await addIdea({title:'Compare career scoring per 75 possessions',treatment:'comparison'});
   await assert.rejects(checkEvidence(idea),/Research hold/);
 });
+
+test('saving the same idea after correcting names or restoring Warehouse can release a career hold',async t=>{
+  const {addIdea,updateIdea,listIdeas}=await import('../lib/store.mjs');
+  const {checkEvidence,resolve}=await import('../lib/editorial-evidence.mjs');
+  const {setWarehouseRunner}=await import('../lib/warehouse.mjs');
+  t.after(()=>setWarehouseRunner(null));
+  const title='Compare Aaron Sample and Brian Example on career points per 75 possessions';
+  setWarehouseRunner(async()=>{ throw Error('Warehouse unavailable'); });
+  const offline=await addIdea({title,treatment:'comparison'});
+  const partial=await addIdea({title,treatment:'comparison',comparison:[1,2]});
+  const unnamed=await addIdea({title:'Compare career scoring per 75 possessions',treatment:'comparison'});
+  const retry=await updateIdea(offline.id,{title});
+  assert.equal(retry.evidenceId,offline.evidenceId);
+  const players=[1,2].map(pid=>({pid,stints:[{player:'Player '+pid,g:1,pts:20,mp:36,pace:100}],logs:{games:1,points:20}}));
+  setWarehouseRunner(async(action,{names,ids})=>{
+    if (action==='resolve_players') return {matches:Object.fromEntries(names.map((name,i)=>[name,[{name,personId:i+1}]]))};
+    assert.equal(action,'scoring_evidence');
+    assert.deepEqual(ids,[1,2]);
+    return players;
+  });
+  for (const idea of [unnamed,offline,partial]) {
+    const starred=await updateIdea(idea.id,{starred:'yes'});
+    await assert.rejects(checkEvidence(starred),/Research hold/);
+    await updateIdea(idea.id,{title});
+    const saved=(await listIdeas()).find(i=>i.id===idea.id);
+    assert.deepEqual((await checkEvidence(saved)).comparison,[1,2]);
+    assert.equal(resolve(idea.evidenceId,'lead').stat,undefined);
+    players[0].logs.points--;
+    assert.equal((await updateIdea(idea.id,{title})).evidenceId,saved.evidenceId);
+    await assert.rejects(checkEvidence(saved),/Research hold/);
+    players[0].logs.points++;
+  }
+});
