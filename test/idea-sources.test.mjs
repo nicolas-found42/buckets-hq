@@ -95,7 +95,7 @@ test('the news wire includes dated reporting once and never promotes a recently 
   assert.ok(!wire.items.some(i => i.url === results[0].url));
 });
 
-test('stale searches contact all three services and retain independent evidence on partial failure', async t => {
+test('stale searches contact public indexes and all three configured services and retain independent evidence on partial failure', async t => {
   const keys = ['KEENABLE_API_KEY', 'TINYFISH_API_KEY', 'FIRECRAWL_API_KEY'];
   for (const key of keys) {
     const original = process.env[key];
@@ -105,14 +105,15 @@ test('stale searches contact all three services and retain independent evidence 
   const requests = new Map();
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     const { hostname, searchParams } = new URL(url);
-    const query = opts.body ? JSON.parse(opts.body).query : searchParams.get('query');
+    const query = opts.body ? JSON.parse(opts.body).query : searchParams.get('query') || searchParams.get('q');
     if (query.includes('after:')) requests.set(hostname, query);
+    if (hostname === 'www.bing.com' || hostname === 'news.google.com') return new Response('<rss><channel/></rss>');
     if (hostname === 'api.firecrawl.dev') return new Response('', { status: 503 });
     const site = hostname === 'api.keenable.ai' ? 'wire.org' : 'reporter.org';
     return Response.json({ results: [{ title: 'Jerry West in the Finals', snippet: 'Lakers history', url: 'https://' + site + '/article' }] });
   });
   const res = await researchSources('Jerry West in the Finals', ['Jerry West'], [], { now, allowExternal: true, jevAsk });
-  assert.deepEqual([...requests.keys()].sort(), ['api.firecrawl.dev', 'api.keenable.ai', 'api.search.tinyfish.ai']);
+  assert.deepEqual([...requests.keys()].sort(), ['api.firecrawl.dev', 'api.keenable.ai', 'api.search.tinyfish.ai', 'news.google.com', 'www.bing.com']);
   assert.deepEqual(res.failed, ['Firecrawl']);
   assert.deepEqual(res.publishers.sort(), ['reporter.org','wire.org']);
 });
