@@ -17,17 +17,28 @@ export function mentionImpact({ tier, net, pickups }) {
   return Math.min(100, Math.round(15 + tierWeight + Math.abs(net || 0) * .25 + 10 * Math.log1p(pickups || 0)));
 }
 
+// Preserve distribution observations, but a shared recording, long quote
+// or identical syndicated opening contributes once to confidence.
+function reportingKey(m) {
+  if (m.transcriptUrl) return m.transcriptUrl;
+  const words = m.summary || '';
+  const quote = words.match(/[“"]([^”"]{80,})[”"]/u)?.[1];
+  const opening = (quote || words).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  return opening.length >= 80 ? opening.slice(0,180) : m.url || m;
+}
+
 export function tone(items) {
   const scored = items.filter(m => m.net != null);
   const weight = m => [1,.95,.8,.55][tiers.indexOf(m.tier)] || 1;
   const net = ratio(scored.reduce((s,m) => s+m.net*weight(m),0),scored.reduce((s,m) => s+weight(m),0));
   const mix = axes.map((_,i) => mean(scored.map(m => m.mix[i])));
-  const outlets = new Set(scored.map(m => URL.canParse(m.url)
+  const accounts = [...new Map(scored.map(m => [reportingKey(m),m])).values()];
+  const outlets = new Set(accounts.map(m => URL.canParse(m.url)
     ? new URL(m.url).hostname.replace(/^www\./,'') : m.source).filter(Boolean)).size;
   const reviewed = scored.filter(m => m.jevScored).length;
   // Conservative evidence tiers, not a statistical confidence interval.
-  const sample = Math.min(scored.length, outlets < 2 ? 0 : outlets < 5 || reviewed < 20 ? 99 : Infinity);
-  return { net, mix, classified:scored.length, outlets, reviewed, confidence:confidence(sample), dominant:scored.length ? axes[mix.indexOf(Math.max(...mix))] : '',
+  const sample = Math.min(accounts.length, outlets < 2 ? 0 : outlets < 5 || accounts.filter(m => m.jevScored).length < 20 ? 99 : Infinity);
+  return { net, mix, classified:scored.length, independent:accounts.length, outlets, reviewed, confidence:confidence(sample), dominant:scored.length ? axes[mix.indexOf(Math.max(...mix))] : '',
     split:scored.length > 1 ? spread(scored.map(m => m.net)) : null };
 }
 

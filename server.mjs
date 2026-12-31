@@ -44,6 +44,7 @@ import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './
 import { getPlayerProfile } from './lib/player-profile.mjs';
 import { researchSlot } from './lib/player-sources.mjs';
 import { savePlayerEvidence } from './lib/player-references.mjs';
+import { researchStatus, startResearch } from './lib/player-investigation.mjs';
 import { retryProfileSection, terminalProfile } from './lib/player-terminal.mjs';
 import { readBrefPage } from './lib/bref.mjs';
 import { cachedPitches, mineVaultStories } from './lib/alchemist.mjs';
@@ -259,6 +260,8 @@ const routes = {
   'POST /api/player/research': b => researchSlot(b.personId,b.slot),
   'POST /api/player/evidence': b => savePlayerEvidence(b),
   'GET /api/player/profiles': () => ({ profiles: listSavedPlayerProfiles({ limit: 80 }) }),
+  'POST /api/player/profile/investigate': b => startResearch(need(b.profileKey,'Saved profile')),
+  'GET /api/player/profile/investigate': (_, q) => researchStatus(need(q.get('key'),'Saved profile')),
   'POST /api/player/profile/retry': b => retryProfileSection({
     profileKey: b.profileKey,
     personId: b.personId,

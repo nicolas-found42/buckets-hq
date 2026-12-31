@@ -280,7 +280,7 @@ function cockpit(c, p, lens, refining) {
   const outcome = added == null ? '' : added || revised ? join([added ? `Added ${added}` : '',revised ? `Revised ${revised}` : '']) :
     p.terminal.updateSummary.searchUnavailable ? 'Web search unavailable · Try again' : 'No new stories';
   const summary = refining ? 'Searching for interviews, broadcasts, news and fan discussions…'
-    : join([outcome, `${c.n} in ${lens}`, `${saved.length} saved`]);
+    : join([p.terminal.updateSummary?.focus, outcome, `${c.n} in ${lens}`, `${saved.length} saved`]);
   return `<div class="pt-line pt-refine"><span role="status">${esc(summary)}</span>
       <button type="button" data-action="refine-tone" title="Search all years for more coverage and keep every saved story" ${refining ? 'disabled' : ''}>${refining ? 'Refining…' : 'Refine'}</button></div>
     <div class="pt-grid pt-three">${fact('Net tone',signed(c.net),c.delta == null ? '' : 'Δ '+signed(c.delta))}${fact('Polarization',num(c.split))}${c.attention == null
@@ -291,7 +291,8 @@ function cockpit(c, p, lens, refining) {
       : `${c.monitored} shared feed ${c.monitored === 1 ? 'mention' : 'mentions'}${c.share > 0 ? ' · ' + shareLabel(c.share,2) + ' of player mentions in that feed' : ''}. Player searches are excluded.`}</small>
     <details><summary>How the scores work</summary>
       <p>Tone uses classified stories from all saved research. ${c.reviewed} were scored by Jev and ${c.classified-c.reviewed} by keyword. ${c.outlets} source ${c.outlets === 1 ? 'site' : 'sites'} contributed.</p>
-      <p>Confidence is a guide. Medium needs 20 classified stories from 2 sites. High needs 100 from 5 sites, including 20 scored by Jev.</p>
+      <p>Grouping repeated recordings, long quotes and identical openings gives an estimate of ${c.independent} distinct ${c.independent===1?'account':'accounts'}. All stories stay in the source split.</p>
+      <p>Medium confidence needs 20 distinct accounts from 2 sites. High needs 100 from 5 sites, including 20 scored by Jev.</p>
       <p>Attention compares mentions in the shared feed with earlier windows of the same length. When there is too little history or no variation, the feed count appears instead.</p>
     </details>
     <div class="pt-bar">${c.mix.map((v,i)=>fill(v,chartColors[i])).join('')}</div>
@@ -550,7 +551,7 @@ function archive(p,index) {
     Pace v1 · minutes × team pace / 48. Missing team pace uses possession estimates from attempts, offensive rebounds and turnovers, then league pace. Shooting compares with the same regular season when available. Rates weight league shooting by attempts and PER by minutes.
     PPG ranks require 400 games or 10,000 points. All-time ranks and comparisons use the regular-season archive only.
     Similarity uses per-75 scoring, rebounds and assists, relative TS, WS/48, PER and age by minutes.</p>
-    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}</p>`:'').join('') || '<small>No indexed items in this category</small>'}</div>`).join('')}</div>
+    <div class="pt-grid">${categories.map(cat=>`<div>${heading(cat)}${index.sources.map((s,i)=>s.category===cat?`<p data-target="source-${i}">[${i+1}] ${link(s.url,s.title)} · ${esc(s.date || s.source || '')}${s.archiveLead?' · Catalog lead':''}</p>`:'').join('') || '<small>No indexed items in this category</small>'}</div>`).join('')}</div>
     <details><summary>News, history and attention sources</summary>
     ${[...p.news.local,...p.news.web,...p.trends.videos,...p.trends.searches,...p.history.milestones].map(m=>`<p>${esc(join([m.date,m.source,m.market,m.traffic]))} ${link(m.url,m.title || m.term || m.text)}</p>`).join('')}
     ${p.trends.playerWikipedia ? esc(num(p.trends.playerWikipedia.views,0)+' Wikipedia views on '+p.trends.playerWikipedia.date) : ''}
@@ -573,7 +574,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
   if (lenses.includes(hooks.lens)) s.lens = hooks.lens;
   else if (p.terminal.state === 'ACTIVE' && init30.n >= 5) s.lens = '30D';
   if (s.lens === 'Career') s.span = 'Career';
-  let refining = false;
+  let refining = false, research, researchTimer;
 
   function renderShell() {
     const t = p.terminal, regular = ledgerRows(t.stats.lines, 'Regular', 'Seasons');
@@ -583,6 +584,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
     out.innerHTML = `<div class="pt">
       ${updateBanner(p)}
       ${identity(p, regular)}
+      <div class="pt-investigation" data-investigation hidden></div>
       <div class="pt-sticky"><div class="pt-top"><b>${esc(p.name)}</b><div data-lens></div><span data-confidence aria-live="polite"></span>${idea}</div>
       <div class="pt-kpi"></div>
       <div class="pt-nav">${modules.map(([key, title], i) => `<button data-jump="${key}" title="${esc(title)}">${String(i).padStart(2, '0')} ${key}</button>`).join('')}</div></div>
@@ -662,7 +664,54 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
     }
   }
 
+  function showResearch() {
+    if (!research) return;
+    const panel = el('[data-investigation]');
+    const busy = research.status === 'running', paused = research.status === 'paused';
+    const count = research.added;
+    const focus = research.status==='done' ? research.next : research.objective;
+    const fact = research.verified && p.terminal.investigation?.id===research.id && p.terminal.ref.facts[research.slot];
+    const finding = fact && evidenceStatus(fact)==='Verified' ? `<a href="${href(fact.url)}" target="_blank" rel="noopener noreferrer">${esc(fact.text)}</a>` : '';
+    panel.hidden = false;
+    panel.innerHTML = `<button type="button" data-action="investigate" ${busy || !focus ? 'disabled' : ''}
+      title="Investigate one open question in the background. Up to 3 searches, 2 page reads, 4 Jev checks and one writing request.">${busy?'Searching…':paused?'Resume research':'Research next gap'}</button>
+      <div role="status"><b>${esc(focus || 'No outstanding questions')}</b>
+      <div>${count ? count+' new '+(count===1?'lead':'leads')+' · ' : ''}${esc(paused?'Research paused. You can resume from the last saved step.':research.message || 'Runs in the background. You can keep reading.')} ${finding}</div></div>
+      ${busy ? `<progress aria-label="Research progress" value="${research.step}" max="${research.total}"></progress>` : ''}`;
+  }
+
+  async function followResearch(start = false) {
+    const profileKey = p.terminal.persistence?.profileKey;
+    if (!profileKey || !root.isConnected) return;
+    clearTimeout(researchTimer);
+    const path = 'player/profile/investigate';
+    const button = el('[data-action="investigate"]');
+    const result = await act(start ? button : null, () => start
+      ? api(path,{profileKey}) : api(path+'?'+new URLSearchParams({key:profileKey})));
+    if (!root.isConnected) return;
+    if (!result) {
+      if (research?.status==='running') researchTimer=setTimeout(followResearch,4000);
+      return;
+    }
+    const completed = result.status==='done' && (start || research?.status==='running');
+    research = result;
+    if (completed) {
+      const updated = await act(null,()=>api('player/profile?terminal=1&'+new URLSearchParams(p.personId==null?{name:p.name}:{id:p.personId})));
+      if (!root.isConnected) return;
+      if (updated?.terminal) {
+        p=updated;
+        renderShell();
+        root=out.firstElementChild;
+        bindEvents();
+        draw();
+      }
+    }
+    showResearch();
+    if (result.status==='running') researchTimer=setTimeout(followResearch,1100);
+  }
+
   function bindEvents() {
+    showResearch();
     root.onchange = e => change(e.target);
     root.onclick = async e => {
       const button = e.target.closest('button');
@@ -671,6 +720,7 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
         button.closest('.pt-notice')?.remove();
         return;
       }
+      if (button.dataset.action === 'investigate') return followResearch(true);
       if (button.dataset.action === 'refine-tone') {
         if (refining) return;
         refining = true;
@@ -755,4 +805,5 @@ export function mountTerminal(out, initialProfile, ideaBtn, hooks = {}) {
 
   bindEvents();
   draw();
+  followResearch();
 }
