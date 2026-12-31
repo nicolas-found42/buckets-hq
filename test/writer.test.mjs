@@ -75,7 +75,7 @@ test('overlap keeps the first writer and runs the rest in order, even after a fa
   const done = await until(j => !j.running && j);
   assert.deepEqual(done.recent.slice(0, 3).map(x => x.key), [c.key, b.key, a.key]);
   assert.match(done.recent[1].error, /stopped/);
-  assert.equal((await store.listIdeas()).find(i => i.id === first.id).status, 'used');
+  assert.equal((await store.listIdeas()).find(i => i.id === first.id).status, 'developing');
 });
 
 test('profile research reaches a controlled writer and a correction stops reuse', async () => {

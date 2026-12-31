@@ -125,11 +125,12 @@ export function report(post) {
   const facts = rows.filter(r => r.claim.result === 'supported');
   const creative = rows.filter(r => r.claim.result === 'opinion');
   const flagged = rows.filter(r => !['supported','opinion'].includes(r.claim.result));
-  const notes = [...new Set([...(latest?.art?.feedback || latest?.visual || []), ...(latest?.editorial || []), ...(latest?.rubric?.feedback || [])])];
+  const notes = [...new Set([...(latest?.creative?.genre?.feedback || []), ...(latest?.creative?.phone?.feedback || []), ...(latest?.art?.feedback || latest?.visual || []), ...(latest?.editorial || []), ...(latest?.rubric?.feedback || [])])];
   const earlier = v?.items?.some(i => !i.claims);
-  const summary = post.reviewIssue ? 'Needs attention' : v?.owner ? 'Reviewed by you' : 'Wording checked';
+  const summary = post.readiness?.label || (post.reviewIssue ? 'Needs attention' : v?.owner ? 'Reviewed by you' : 'Wording checked');
   return `<details class="draft-review"><summary>Draft review · <span class="review-status">${summary}</span><span class="unsaved" hidden>Save changes to review this version</span></summary>
     <div class="saved-review">
+    ${post.readiness ? `<p>${esc(post.readiness.facts)} · Promise ${esc(post.readiness.promise)} · Export ${post.readiness.exported ? 'current' : 'needed'}</p><ul>${post.readiness.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
     ${post.reviewIssue ? `<p class="warn">${esc(post.reviewIssue)}</p>` : ''}
     ${earlier ? '<p>Previous slide-level review. Check facts again for a breakdown by claim.</p>' : ''}
     ${v?.owner ? '<p>You confirmed this version. Earlier findings are shown for reference.</p>' : ''}

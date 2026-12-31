@@ -17,6 +17,7 @@ import {
 } from './lib/db.mjs';
 import { cleanTags } from './studio/editorial.mjs';
 import { renderPost, captionText, inside, versionOf, shaOf, sourceOf } from './lib/render.mjs';
+import { readiness } from './lib/readiness.mjs';
 import { checkPost } from './lib/check.mjs';
 import { allPlates } from './lib/craft.mjs';
 import { cutOut, cutoutOf } from './lib/cutout.mjs';
@@ -86,7 +87,10 @@ async function state() {
   ]);
   const sending = progress()?.id;
   const warehouse = wh?.available ? { available: true, minGameDate: wh.minGameDate, maxGameDate: wh.maxGameDate, nbaGames: wh.nbaGames, abaGames: wh.abaGames, playerBoxRows: wh.playerBoxRows, people: wh.people, brefPlayers: wh.brefPlayers } : { available: false };
-  return { config: cfg, today: now, posts: posts.map(x => ({ ...x, version: versionOf(x), revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check: checkPost(x, assets), fullCaption: captionText(x), sending: x.id === sending })), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
+  return { config: cfg, today: now, posts: posts.map(x => {
+    const check = checkPost(x, assets);
+    const review = x.status === 'draft' ? readiness(x, assets, check) : null;
+    return { ...x, readiness: review, version: versionOf(x), revision: shaOf(JSON.stringify(x)), staleSlides: x.export?.of !== sourceOf(x), reviewIssue: reviewIssue(x), reviewCurrent: x.production && reviewCurrent(x), check, fullCaption: captionText(x), sending: x.id === sending }; }), ideas, assets, rights: RIGHTS, news, league, trends, games: games.filter(Boolean), history, warehouse, minedComments, generatedIdeas, analytics: summarise(stats, posts), reach, account, comments, decisions, research: notes, swipe, sync, connected: !!await token(), watch, queue: line, hosting: await hosting(posts, line),
     plates: await allPlates(), daily, backup: saved, damaged: damaged(), missingKeys: KEYS.filter(k => !process.env[k]), outdated: codeAge() > startedWith };
 }
 /** The short version for the Mac app: what goes out next and what needs a look. */

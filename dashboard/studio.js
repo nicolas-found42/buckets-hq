@@ -328,7 +328,7 @@ function editor(S, post, at) {
       const rev = post.revision, out = $('#gate-out', el);
       const r = await api('studio/check', { id: post.id });
       if (!b.isConnected || !out?.isConnected || dirty || changed() || post.revision !== rev) return;
-      const badgeText = r.ready ? 'Publish-ready' : r.staleExport ? 'Needs export' : 'Needs polish';
+      const badgeText = r.ready ? 'Ready for owner review' : r.staleExport ? 'Needs export' : 'Needs attention';
       const visText = r.staleExport ? 'Visuals not checked (export outdated)' : `Visuals ${r.visualChecked}/${r.visualExpected}${r.art ? ` · Art ${r.art.met}/${r.art.of}` : ''}`;
       out.innerHTML = `<section class="refinement" style="margin:12px 0"><div class="row small"><b>Jev Studio Gate</b> <span class="badge ${r.ready ? 'badge-ok' : 'badge-warn'}">${badgeText}</span><span class="quiet">Quality ${r.copy.qualityScore}/3 · Hook ${Math.round(r.copy.coverHook * 100)}% · Voice ${Math.round(r.copy.voiceFit * 100)}% · Payoff ${Math.round(r.copy.payoff * 100)}% · ${visText}</span></div>
         ${r.notes?.length ? `<ul class="list">${r.notes.map(n => `<li class="small">${esc(n)}</li>`).join('')}</ul>` : '<p class="small">All copy and rendered slide checks passed.</p>'}
