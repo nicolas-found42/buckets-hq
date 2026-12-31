@@ -33,7 +33,7 @@ test('player clips require identity, favor the right game and preserve explicit 
   ].map((title, i) => ({ title, source: 'Dallas Mavericks', url: 'https://example.org/' + i, published: '2026-12-23' }));
   const assets = [
     { kind: 'video', file: 'footage/mavericks.mp4', title: 'Team warmup' },
-    { kind: 'video', file: 'footage/luka-doncic.mp4', title: 'Luka Doncic vs Suns 2022-05-15' },
+    { kind: 'video', file: 'footage/luka-doncic.mp4', rights: 'licensed', title: 'Luka Doncic vs Suns 2022-05-15' },
     { kind: 'photo', file: 'photos/suns.jpg', title: 'Dallas', credit: 'Luka Doncic' },
   ];
   const result = mediaReadinessFor(candidate, { youtubeVideos, assets });

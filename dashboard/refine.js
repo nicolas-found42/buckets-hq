@@ -7,7 +7,7 @@ const PILLAR_LABELS = {
   music: 'Music', story: 'Stories and people', talk: 'Stats and debates', other: 'Other',
 };
 const SLOT_LABELS = { meme: 'Meme', news: 'News', third_post: 'History / Player / Debate', culture_feature: 'Culture feature' };
-const MEDIA_LABELS = { local_ready: 'Local photo/clip ready', video_ready: 'YouTube clip ready', cached_ready: 'Photo cached', needs_sourcing: 'Needs photo' };
+const MEDIA_LABELS = { local_ready: 'Local candidates', partial:'Incomplete coverage', video_lead:'YouTube lead only', video_ready: 'YouTube lead only', cached_ready: 'Photo cached', needs_sourcing: 'Needs photo' };
 const META_FIELDS = ['pillar', 'series', 'slot', 'need', 'shelfLife', 'angle', 'mediaReady', 'score'];
 
 function renderEditorialBadges(ed, media) {
@@ -15,7 +15,6 @@ function renderEditorialBadges(ed, media) {
   if (ed?.series?.choice) badges.push(`<span class="badge badge-info">${esc(ed.series.choice)}</span>`);
   if (ed?.viralReason === 'safety_veto') badges.push('<span class="badge badge-bad">Brand safety veto</span>');
   else if (ed?.viralReason === 'dry_homework') badges.push('<span class="badge badge-warn">Dry angle</span>');
-  else if (ed?.expectedLift) badges.push(`<span class="badge badge-ok">${esc(ed.expectedLift)}× DNA</span>`);
   if (ed?.controversy?.label) {
     const cls = ['PARTY_LINE_BIPOLAR', 'PARTY_LINE_TOSSUP'].includes(ed.controversy.kind)
       ? 'badge-warn'
@@ -56,7 +55,7 @@ function extractAppliedMeta(ed, media) {
   if (ed?.shelfLife?.choice) out.shelfLife = ed.shelfLife.choice;
   if (ed?.hookArchetype?.choice) out.angle = ed.hookArchetype.choice;
   if (media?.level) out.mediaReady = media.level;
-  if (ed) out.score = ed.expectedLift ? `${ed.expectedLift}x` : '';
+  if (ed) out.score = '';
   return out;
 }
 
@@ -77,7 +76,7 @@ export function ideaSummary(saved) {
     theme && `<span class="badge">${esc(theme)}</span>`,
     mediaMode !== 'auto' && `<span class="badge">${esc(MEDIA[mediaMode].label)}</span>`,
     saved.series && `<span class="badge badge-info">${esc(saved.series)}</span>`,
-    saved.score && `<span class="badge badge-ok">${esc(saved.score)}</span>`,
+
     saved.mediaReady === 'local_ready' && '<span class="badge badge-ok">Local media</span>',
     saved.mediaReady === 'video_ready' && '<span class="badge badge-info">YT clip</span>',
     saved.shelfLife && `<span class="badge">${esc(saved.shelfLife.replace(/_/g, ' '))}</span>`,

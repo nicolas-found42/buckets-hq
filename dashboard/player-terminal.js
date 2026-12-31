@@ -540,7 +540,7 @@ function peerDetailPanel(p, peer, ideaBtn, mode) {
       <div class="pt-peer-actions">
         <button type="button" class="main" data-open-peer="${esc(peer.player)}" data-open-peer-id="${esc(peer.pid ?? '')}">Open full profile</button>
         <a class="btn" href="#vault/compare">Compare tab</a>
-        ${ideaBtn(`${p.name} vs ${peer.player} (${num(peer.match)}% · ${mode})`, ideaText, 'talk', 'Save as idea', p.personId && peer.pid ? [+p.personId, +peer.pid] : undefined)}
+        ${ideaBtn(`${p.name} vs ${peer.player} (${num(peer.match)}% · ${mode})`, ideaText, 'talk', 'Save as idea', mode === 'Role' && p.personId && peer.pid ? [+p.personId, +peer.pid] : undefined)}
       </div>
     </div>
     ${measures[mode] ? `<p class="pt-change"><b>${esc(mode)}</b> · ${esc(measures[mode])} Overall match ${num(peer.similarity)}%.</p>`:''}

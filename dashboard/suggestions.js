@@ -3,11 +3,11 @@
 import { $, $$, act, api, esc, href, live, reload, toast } from './app.js';
 
 const SLOTS = { meme: 'Meme', news: 'News', third_post: 'History, player or debate', culture_feature: 'Culture feature' };
-const MEDIA = { local_ready: 'Photo or clip saved', video_ready: 'YouTube clip found', cached_ready: 'Photo found', needs_sourcing: 'Needs a photo' };
+const MEDIA = { local_ready: 'Local candidates · check crop', partial: 'Incomplete coverage', video_lead: 'YouTube lead only', video_ready: 'YouTube lead only', cached_ready: 'Photo found', needs_sourcing: 'Needs a photo' };
 const isDebate = p => ['PARTY_LINE_BIPOLAR', 'PARTY_LINE_TOSSUP'].includes(p.controversy?.kind);
 const KINDS = {
   all: ['All', () => true],
-  media: ['Photo or clip ready', p => ['local_ready', 'video_ready'].includes(p.mediaReadiness?.level)],
+  media: ['Local candidates', p => p.mediaReadiness?.level === 'local_ready'],
   collision: ['News meets archive', p => ['collision', 'bisociation'].includes(p.sourceKind)],
   debate: ['Debates', isDebate],
 };
@@ -16,7 +16,7 @@ const count = data => data?.pitches?.length || 0;
 const payload = p => ({
   title: p.title, body: p.body, pillar: p.pillar || 'talk', series: p.series || p.format || '', slot: p.dailySlot || '',
   need: p.userNeed || '', shelfLife: p.shelfLife || '', angle: p.hookArchetype || '', sourceKind: p.sourceKind || '',
-  mediaReady: p.mediaReadiness?.level || '', score: p.expectedLift ? `${p.expectedLift}x` : '', suggestion: p.id,
+  mediaReady: p.mediaReadiness?.level || '', research: p.story ? { story:p.story, records:p.research?.records, media:p.mediaReadiness?.coverage } : undefined, suggestion: p.id,
 });
 
 function row(p, slot) {
@@ -25,6 +25,8 @@ function row(p, slot) {
   return `<li data-suggestion="${esc(p.id)}" data-kinds="${Object.keys(KINDS).filter(k => KINDS[k][1](p)).join(' ')}"><div>
     <b>${esc(p.title)}</b>${slot ? ` <span class="badge badge-info">Pick for ${esc(SLOTS[slot] || slot)}</span>` : ''}
     <p class="quiet small">${esc(about)}</p>
+    ${p.story ? `<p class="small"><b>Investigate</b> · ${esc(p.story.question)}</p>` : ''}
+    ${p.mediaReadiness?.coverage?.missing?.length ? `<p class="small">Missing imagery · ${esc(p.mediaReadiness.coverage.missing.join(', '))}</p>` : ''}
     <p class="small">${esc(String(p.body || '').split('\n')[0].slice(0, 220))}</p>
     ${links.length ? `<details class="small"><summary>${links.length} ${links.length === 1 ? 'source' : 'sources'}</summary>${links.map(x => `<a href="${href(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('<br>')}</details>` : ''}
     </div><div class="row"><button type="button" data-save="${esc(JSON.stringify(payload(p)))}" aria-label="Save to your ideas: ${esc(p.title)}">Save</button>

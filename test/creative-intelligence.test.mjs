@@ -118,3 +118,29 @@ test('AI-tell checks flag template phrasing without rejecting natural fan copy',
   assert.ok(voiceTells({ caption: 'It is not just a shoe. It is a testament to everything.', slides: [] }).some(x => /AI\/template/.test(x)));
   assert.deepEqual(voiceTells({ caption: 'Dee Brown wore Pumps.', slides: [{ type: 'cover', headline: 'Dee Brown' }] }), []);
 });
+
+test('the media review is blind to both caption and brief, then checks the promised ending', async () => {
+  const dir = path.join(root, 'posts', '2026-12-30', 'promise', 'export');
+  mkdirSync(dir,{recursive:true});
+  execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=orange:s=1080x1350','-frames:v','1',path.join(dir,'01.jpg')]);
+  const states = [];
+  const post = {id:'2026-12-30_promise',caption:'Hidden detail',production:{commission:{ending:'Lost ending'}},
+    originalIdea:{treatment:'history'},slides:[{type:'cover'}],export:{files:[{slide:0,file:'01.jpg'}]}};
+  const result = await reviewCreative(post,{request:async (state,qs) => {
+    states.push(JSON.stringify(state));
+    return {answers:Object.fromEntries(Object.keys(qs).map(k => [k,{type:'noul',noul:k === 'ending' ? .01 : .99}]))};
+  }});
+  assert.doesNotMatch(states[0],/Hidden detail|Lost ending/);
+  assert.match(states[1],/Hidden detail/);
+  assert.match(result.promise.problems.join(),/Lost ending/);
+});
+
+test('encoded clip review samples both sides of the decisive moment',async () => {
+  const {sequence} = await import('../lib/creative-review.mjs');
+  const file = path.join(root,'footage','clips','action.mp4');
+  execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','testsrc2=s=320x240:r=25:d=2','-an',file]);
+  const clip = await sequence(file,1.5);
+  assert.equal(clip.audio,false);
+  assert.equal(clip.frames.length,7);
+  assert.notDeepEqual(clip.frames[0],clip.frames.at(-1));
+});

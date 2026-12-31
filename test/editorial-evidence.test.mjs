@@ -130,5 +130,6 @@ test('simultaneous production calls pay for one shortlist and pass only eligible
   assert.doesNotMatch(JSON.stringify(states[0]), /Rumors|YouTube/);
   await tools.directions.run({ options: ['Highlight', 'Analysis', 'Recap'] });
   assert.equal(states[1].idea.intent.series, 'The 411');
-  assert.equal(states[1].media, 'video_ready');
+  assert.equal(states[1].media.externalLeads, 1);
+  assert.equal(states[1].media.clearedClips, 0);
 });

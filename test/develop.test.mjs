@@ -102,8 +102,11 @@ test('each genre suggests an existing series family and an eligible look', async
     const { tools } = await production({ idea: { title: 'Pickup basketball', pillar: f.pillar, treatment } });
     const brief = JSON.parse((await tools.research_brief.run())[0].text);
     assert.equal(brief.intent.treatment, treatment);
-    await tools.directions.run({ options: ['A', 'B', 'C'] });
-    const plan = JSON.parse((await tools.storyboard.run({ direction: 'A', slides: ['cover', 'story'] }))[0].text);
+    const {fields} = await import('../lib/editorial-brief.mjs');
+    await assert.rejects(tools.directions.run({options:[fields,fields,fields]}),/same mechanism/);
+    await tools.directions.run({ options: [fields, {...fields,mechanism:'A witness'}, {...fields,mechanism:'Numerical reversal'}] });
+    await assert.rejects(tools.storyboard.run({direction:'A', slides:['cover','story']}),/editorial brief/);
+    const plan = JSON.parse((await tools.storyboard.run({ brief:fields, direction: 'A', slides: ['cover', 'story'] }))[0].text);
     assert.ok(plan.looks.some(x => x.look === f.look), treatment);
   }
 });
