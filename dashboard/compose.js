@@ -1,4 +1,4 @@
-import { $, api, dialog, draw, esc, formData, live, reload, toast } from './app.js';
+import { $, api, dialog, draw, esc, formData, live, reload, toast, trackBusy } from './app.js';
 import { rememberWriter, savedModel, savedWriter, wireWriterModel } from './writers.js';
 import { GENRES, MEDIA, choicesFor, genreFor } from '/studio/genres.mjs';
 import { PILLARS } from '/studio/templates.mjs';
@@ -129,11 +129,11 @@ export function compose({ draft = false, saved, manual } = {}) {
       const unchanged = Object.keys(choices).every(k => prior[k] === choices[k]);
       if (make && !needsResearch && idea.angle && unchanged && !values.ask.trim()) {
         status.textContent = 'Sending the saved pitch to Generation…';
-        job = await api('write', { ...request, expectedUpdate: idea.updated });
+        job = await trackBusy(() => api('write', { ...request, expectedUpdate: idea.updated }));
       } else {
         needsResearch = true;
         status.textContent = 'Idea saved. Checking sources and media, then writing the pitch…';
-        const result = await api('ideas/develop', { ...request, updated: idea.updated, ask: values.ask, ...choices, draft: make });
+        const result = await trackBusy(() => api('ideas/develop', { ...request, updated: idea.updated, ask: values.ask, ...choices, draft: make }));
         idea = result.idea;
         changed ||= result.applied;
         needsResearch = !result.applied;

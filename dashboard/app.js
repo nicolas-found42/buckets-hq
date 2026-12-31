@@ -19,8 +19,11 @@ export async function api(path, body, method) {
   const d = await r.json().catch(() => ({ error: 'The HQ gave an answer that can\'t be read. Quit Buckets HQ and open it again.' })); if (!r.ok) throw new Error(d.error || 'That did not work.'); return d;
 }
 let timer; export function toast(msg, bad, cue = bad ? 'error' : 'balloon') { if (document.documentElement.classList.contains('on')) sound(cue); const t = $('#toast'); t.className = bad ? 'bad' : ''; t.textContent = msg; clearTimeout(timer); timer = setTimeout(() => { t.textContent = ''; }, bad ? 8000 : 3500); }
+let inflight = 0;
+export const isWorking = () => inflight > 0;
+export async function trackBusy(fn) { inflight++; try { return await fn(); } finally { inflight = Math.max(0, inflight - 1); } }
 // Runs an action from a button: shows it is working, reports failure, never leaves the button stuck.
-export async function act(btn, fn, done) { const was = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Working'; } try { const r = await fn(); if (done) toast(done); return r; } catch (e) { toast(e.message, true); } finally { if (btn?.isConnected) { btn.disabled = false; btn.textContent = was; } } }
+export async function act(btn, fn, done) { const was = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Working'; } return trackBusy(async () => { try { const r = await fn(); if (done) toast(done); return r; } catch (e) { toast(e.message, true); } finally { if (btn?.isConnected) { btn.disabled = false; btn.textContent = was; } } }); }
 export function dialog(title, html, wire) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog"><button class="plain x">Close</button></form><h1 id="dlg-title">${esc(title)}</h1>${html}`; wire?.(d); if (!d.open) { sound('default'); d.showModal(); } d.scrollTop = 0; return d;
 }
@@ -67,10 +70,10 @@ let checking = false; async function keepUp(ask) {
   try {
     const was = new Map(S.posts.map(x => [x.id, x.status])), before = looks(), [v = 'today', id] = here(), mine = JSON.stringify(S.posts.find(x => x.id === id)); if (ask && S.connected) await api('look', {}); await reload();
     const now = S.posts.filter(x => x.status === 'posted' && was.has(x.id) && was.get(x.id) !== 'posted'); if (looks() === before) return;
-    const shows = v === '' || v === 'today' || v === 'queue' || v === 'studio' && (!id || id === 'later' || id === 'trash' || JSON.stringify(S.posts.find(x => x.id === id)) !== mine); if (shows && leaving(true) && !typing() && !$('#dlg').open && !$('#ask').open) await draw({ keep: true }); const sent = now.filter(x => ['schedule', 'queue'].includes(x.foundBy)), found = now.filter(x => !['dashboard', 'schedule', 'queue'].includes(x.foundBy)); if (sent.length) toast(`Posted: ${sent.map(x => x.title).join(', ')}`); else if (found.length) toast(`Found on Instagram: ${found.map(x => x.title).join(', ')}`);
+    const shows = v === '' || v === 'today' || v === 'queue' || v === 'studio' && (!id || id === 'later' || id === 'trash' || JSON.stringify(S.posts.find(x => x.id === id)) !== mine); if (shows && !isWorking() && leaving(true) && !typing() && !$('#dlg').open && !$('#ask').open) await draw({ keep: true }); const sent = now.filter(x => ['schedule', 'queue'].includes(x.foundBy)), found = now.filter(x => !['dashboard', 'schedule', 'queue'].includes(x.foundBy)); if (sent.length) toast(`Posted: ${sent.map(x => x.title).join(', ')}`); else if (found.length) toast(`Found on Instagram: ${found.map(x => x.title).join(', ')}`);
   } catch { /* the next check tries again */ } finally { checking = false; }
 }
-globalThis.hqSafe = () => leaving(true) && !typing() && !$('#dlg').open && !$('#ask').open; // the Mac app asks before it reloads the page
+globalThis.hqSafe = () => !isWorking() && leaving(true) && !typing() && !$('#dlg').open && !$('#ask').open; // the Mac app asks before it reloads the page
 setInterval(() => keepUp(), 30000); document.addEventListener('visibilitychange', () => keepUp(true));
 const drawn = reload().then(() => draw());
 Promise.all([drawn, logOn(drawn)]).then(() => { api('publish').then(p => { if (p.step) follow(); }).catch(() => { }); followWriter(); }).catch(e => { sound('critical-stop'); $('#main').innerHTML = e.down ? '<h1>The HQ is not running</h1><p>Open Buckets HQ from Applications, then reload this page.</p>' : `<h1>The HQ is running, but something it needs is broken</h1><p>${esc(e.message)}</p><p>Your posts and ideas are still in the folder, and an older copy is on GitHub. Ask Claude to fix this.</p>`; });

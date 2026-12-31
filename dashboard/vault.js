@@ -1,5 +1,5 @@
 // Stats vault: local 1946-2026 NBA Warehouse + Basketball-Reference verifier + Jev Story Alchemist.
-import { $, $$, esc, href, fmt, api, act, toast, reload, formData } from './app.js';
+import { $, $$, esc, href, fmt, api, act, toast, reload, formData, trackBusy } from './app.js';
 
 import { wirePlayerPicker } from './player-picker.js';
 import { mountTerminal } from './player-terminal.js';
@@ -117,39 +117,41 @@ function showProfileProgress(target, playerName, { refresh = false, rebuild = fa
 }
 
 async function fetchProfileStream(query, { onProgress, signal }) {
-  const res = await fetch(`/api/player/profile/stream?${query}`, { signal });
-  if (!res.ok || !res.body) {
-    const err = await res.json().catch(() => ({ error: 'Could not load player profile.' }));
-    throw new Error(err.error || 'Could not load player profile.');
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  let finalProfile = null;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      let ev;
-      try { ev = JSON.parse(line); } catch { continue; }
-      if (ev.type === 'progress') onProgress?.(ev);
-      else if (ev.type === 'done') finalProfile = ev.profile;
-      else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
+  return trackBusy(async () => {
+    const res = await fetch(`/api/player/profile/stream?${query}`, { signal });
+    if (!res.ok || !res.body) {
+      const err = await res.json().catch(() => ({ error: 'Could not load player profile.' }));
+      throw new Error(err.error || 'Could not load player profile.');
     }
-  }
-  if (buf.trim()) {
-    try {
-      const ev = JSON.parse(buf.trim());
-      if (ev.type === 'done') finalProfile = ev.profile;
-      else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
-    } catch { /* ignore trailing partial */ }
-  }
-  return finalProfile;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let finalProfile = null;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.type === 'progress') onProgress?.(ev);
+        else if (ev.type === 'done') finalProfile = ev.profile;
+        else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
+      }
+    }
+    if (buf.trim()) {
+      try {
+        const ev = JSON.parse(buf.trim());
+        if (ev.type === 'done') finalProfile = ev.profile;
+        else if (ev.type === 'error') throw new Error(ev.error || 'Could not load player profile.');
+      } catch { /* ignore trailing partial */ }
+    }
+    return finalProfile;
+  });
 }
 
 function renderCompare(cmp) {
@@ -1046,6 +1048,29 @@ export async function vaultView(S, [tab = 'player', prefill = '']) {
           if (!out.isConnected) return;
           if (!userTouchedForm && data?.query) syncFormFromQuery(data.query);
           show(data);
+          if (data?.mining && !mineBtn.disabled) {
+            const was = mineBtn.textContent;
+            mineBtn.disabled = true;
+            mineBtn.textContent = 'Working';
+            const stop = showVaultLoading(out, 'Finishing in-progress Story Alchemist run in the background', 'usually a few seconds');
+            const poll = async () => {
+              if (!out.isConnected) { stop(); return; }
+              try {
+                const next = await api(`vault/pitches?day=${encodeURIComponent(defaultDay)}`);
+                if (!out.isConnected) { stop(); return; }
+                if (next?.mining) { setTimeout(poll, 1500); return; }
+                stop();
+                mineBtn.disabled = false;
+                mineBtn.textContent = was;
+                if (!userTouchedForm && next?.query) syncFormFromQuery(next.query);
+                show(next);
+              } catch {
+                if (out.isConnected) setTimeout(poll, 2500);
+                else stop();
+              }
+            };
+            setTimeout(poll, 1500);
+          }
         }).catch(() => show(null));
       } else if (name === 'records') {
         const RECORD_LABELS = {

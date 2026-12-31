@@ -337,3 +337,79 @@ test('dashboard writer-model picker syncs models on writer change and preserves 
   assert.equal(dm.disabled, false);
   assert.equal(dm.value, ''); // does not leak manual localStorage model into Creation settings
 });
+
+test('idea unsaved-edits check ignores unnamed inline writer/model pickers while catching real edits', async () => {
+  const { hasUnsavedFormEdits } = await import('../dashboard/form-state.js');
+  const { wireWriterModel } = await import('../dashboard/writers.js');
+
+  const storeMap = new Map([
+    ['writer', 'claude'],
+    ['writerModels', JSON.stringify({ claude: 'opus', codex: 'gpt-6.3-astra' })],
+  ]);
+  globalThis.localStorage = {
+    getItem: k => storeMap.has(k) ? storeMap.get(k) : null,
+    setItem: (k, v) => storeMap.set(k, String(v)),
+  };
+  globalThis.Option = class {
+    constructor(text, value = text, defaultSelected = false, selected = false) {
+      this.text = text;
+      this.value = value;
+      this.defaultSelected = defaultSelected;
+      this.selected = selected;
+      this.disabled = false;
+    }
+  };
+  class FakeSelect {
+    constructor(name = '') {
+      this.tagName = 'SELECT';
+      this.name = name;
+      this.options = [];
+      this.value = '';
+      this.disabled = false;
+      this.isConnected = true;
+      this._listeners = {};
+    }
+    replaceChildren() { this.options = []; }
+    add(opt) { this.options.push(opt); }
+    addEventListener(ev, fn) { (this._listeners[ev] ||= []).push(fn); }
+    emit(ev) { for (const fn of this._listeners[ev] || []) fn(); }
+  }
+
+  const writerSel = new FakeSelect(''); // unnamed inline Refine writer picker
+  const modelSel = new FakeSelect('');  // unnamed inline Refine model picker
+  const { ready } = wireWriterModel(writerSel, modelSel, { initialWriter: 'claude', initialModel: 'opus' });
+  await ready;
+
+  // Initial options mark defaultSelected on the chosen initial writer/model.
+  assert.equal(writerSel.options.find(o => o.value === 'claude')?.defaultSelected, true);
+  assert.equal(writerSel.options.find(o => o.value === 'codex')?.defaultSelected, false);
+  assert.equal(modelSel.options.find(o => o.value === 'opus')?.defaultSelected, true);
+
+  const statusSel = new FakeSelect('status');
+  statusSel.add(new Option('New', 'new', true, true));
+  statusSel.add(new Option('Working on it', 'developing', false, false));
+  statusSel.value = 'new';
+
+  const titleInput = { tagName: 'INPUT', name: 'title', value: 'Unedited title', defaultValue: 'Unedited title' };
+  const bodyArea = { tagName: 'TEXTAREA', name: 'body', value: 'Unedited body', defaultValue: 'Unedited body' };
+  const form = { elements: [titleInput, bodyArea, statusSel, writerSel, modelSel] };
+
+  // Unedited idea must NEVER be reported dirty when writer/model differ from options[0].
+  assert.equal(hasUnsavedFormEdits(form), false);
+
+  // Changing the unnamed inline Refine writer/model selectors also must NOT mark the idea dirty.
+  writerSel.value = 'opencode-go';
+  writerSel.emit('change');
+  modelSel.value = 'opencode-go/glm-5.4';
+  modelSel.emit('change');
+  assert.equal(hasUnsavedFormEdits(form), false);
+
+  // Editing any real named idea field MUST still be detected as unsaved.
+  titleInput.value = 'Edited title';
+  assert.equal(hasUnsavedFormEdits(form), true);
+  titleInput.value = 'Unedited title';
+  assert.equal(hasUnsavedFormEdits(form), false);
+
+  statusSel.value = 'developing';
+  assert.equal(hasUnsavedFormEdits(form), true);
+});

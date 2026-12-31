@@ -31,6 +31,7 @@ struct Panel: View {
                 ForEach(i.problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(XP.red).fixedSize(horizontal: false, vertical: true) }
                 if i.sending { Label("Posting now", systemImage: "arrow.up.circle.fill").foregroundStyle(Color(xp: 0x1C6E12)) }
                 if i.writing { Label("Making a post", systemImage: "pencil.circle.fill").foregroundStyle(XP.link) }
+                if i.busy == true && !i.writing { Label("Working in background", systemImage: "sparkles").foregroundStyle(XP.link) }
                 Text(i.paused ? "The queue is paused" : i.line.isEmpty ? "The queue is empty" : "Next up").font(XP.font(12, bold: true))
                 ForEach(i.line.prefix(4)) { x in Button { open("#studio/\(x.id)") } label: { row(x, i) }.buttonStyle(.plain) }
                 if i.line.count > 4 { Button("\(i.line.count - 4) more in the queue") { open("#queue") }.buttonStyle(XPLink()) }

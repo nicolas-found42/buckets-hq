@@ -4,14 +4,14 @@ import SwiftUI
 
 @MainActor final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let hq = HQ(); lazy var main = HQWindow(hq)
-    private var item: NSStatusItem!, panel = NSPopover(), watching: AnyCancellable?, awake: NSObjectProtocol?
+    private var item: NSStatusItem!, panel = NSPopover(), watching: AnyCancellable?, awake: NSObjectProtocol?, busyAwake: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // Only one at a time, or both would run a dashboard.
         if let first = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").first(where: { $0 != .current && !$0.isTerminated }) { first.activate(); exit(0) }
         // Opened by macOS at login: stay in the menu bar.
         let event = NSAppleEventManager.shared().currentAppleEvent, quiet = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Posts go out on time")
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Buckets HQ runs background generation and scheduled posts")
         NSApp.mainMenu = menu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); item.autosaveName = "hq"; item.button?.target = self; item.button?.action = #selector(togglePanel); item.button?.setAccessibilityLabel("Buckets HQ")
         panel.behavior = .transient; panel.delegate = self; panel.contentViewController = NSHostingController(rootView: Panel(hq: hq) { [weak self] hash in self?.panel.close(); hash.isEmpty ? self?.main.show() : self?.main.go(hash); self?.current() })
@@ -23,10 +23,20 @@ import SwiftUI
         Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in Task { @MainActor in await self?.hq.look() } }
     }
     private func drawIcon() {
+        syncBusyActivity()
         var bad = false; if case .stopped = hq.phase { bad = true }; if hq.info?.problems.isEmpty == false { bad = true }
         let image = bad ? NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Needs a look") : NSImage(named: "menubar"); image?.isTemplate = true
         item.button?.image = image; item.button?.appearsDisabled = !bad && hq.info?.paused == true
         item.button?.toolTip = bad ? "Buckets HQ needs a look" : hq.info?.paused == true ? "The queue is paused" : hq.info?.line.first?.at.map { "Next post: \(Panel.when($0, hq.info!.timezone))" } ?? "Buckets HQ"
+    }
+    private func syncBusyActivity() {
+        let active = hq.phase == .running && hq.info?.isWorking == true
+        if active && busyAwake == nil {
+            busyAwake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Buckets HQ is generating ideas or posts")
+        } else if !active, let token = busyAwake {
+            ProcessInfo.processInfo.endActivity(token)
+            busyAwake = nil
+        }
     }
     @objc private func togglePanel() {
         guard let b = item.button else { return }; if panel.isShown { return panel.close() }
@@ -54,9 +64,10 @@ import SwiftUI
         guard !UserDefaults.standard.bool(forKey: "quitQuietly"), hq.phase == .running, let i = await hq.refresh(within: 2) ?? hq.info else { return true }
         let waiting = i.line.filter(\.needsMac).count
         let pending = i.line.filter(\.awaitingHost).count
-        guard i.writing || waiting > 0 || pending > 0 else { return true }
+        guard i.isWorking || waiting > 0 || pending > 0 else { return true }
         var details: [String] = []
         if i.writing { details.append("It's still making a post, and that will stop.") }
+        else if i.busy == true { details.append("It's still generating ideas or running research, and that will stop.") }
         if waiting > 0 {
             details.append(waiting == 1 ? "1 post needs this Mac to stay awake with Buckets HQ running." : "\(waiting) posts need this Mac to stay awake with Buckets HQ running.")
         }
@@ -67,7 +78,7 @@ import SwiftUI
             details.append("You can close the window and leave Buckets HQ running.")
         }
         NSApp.activate()
-        let a = XPMessage.show("Quit Buckets HQ?", details.joined(separator: "\n\n"), icon: .warning, buttons: ["Quit", "Keep running"], suppress: i.writing ? nil : "Don't ask again", over: main.window)
+        let a = XPMessage.show("Quit Buckets HQ?", details.joined(separator: "\n\n"), icon: .warning, buttons: ["Quit", "Keep running"], suppress: i.isWorking ? nil : "Don't ask again", over: main.window)
         guard a.button == 0 else { return false }
         if a.suppressed { UserDefaults.standard.set(true, forKey: "quitQuietly") }; return true
     }
