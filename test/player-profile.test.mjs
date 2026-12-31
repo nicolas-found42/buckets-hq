@@ -618,3 +618,24 @@ test('local Wikipedia trends remain relevance-filtered and useBref opt-out / sha
   assert.ok(seenPremiseEvidence.some(e => e.includes('playoff career high is 46 PTS')), 'premiseCheck receives T-Mac playoff career high');
   assert.ok(seenPremiseEvidence.some(e => e.includes('playoff career high is 37 PTS')), 'premiseCheck receives Pistol Pete playoff career high');
 });
+
+test('picking namesakes by ID keeps their cached Basketball-Reference records separate', async () => {
+  setWarehouseRunner(async (action, { personId }) => {
+    if (action === 'status') return { available: true };
+    if (action === 'player_dossier') return { found: true, player: {
+      name: 'Charles Jones', personId,
+      brefUrl: 'https://www.basketball-reference.com/players/j/jonesch0' + (personId === 279 ? 1 : 2) + '.html',
+    } };
+  });
+  const fetched = [];
+  setBrefFetcher(async url => {
+    fetched.push(url);
+    return { url, html: '<h1>Charles Jones</h1><div id="meta"><p>Center</p></div>' };
+  });
+  for (const id of [279, 77178, 279]) {
+    const profile = await getPlayerProfile(id, { includeWiki: false, includeWeb: false });
+    assert.equal(profile.personId, id);
+    assert.equal(profile.bref.url, profile.bio.brefUrl);
+  }
+  assert.equal(fetched.length, 2);
+});

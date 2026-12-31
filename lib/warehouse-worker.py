@@ -174,6 +174,21 @@ def _act_status(con, real: str, _params: dict) -> dict:
     }
 
 
+def _act_player_directory(con, _real: str, _params: dict) -> list:
+    # Keep the picker independent of the box-score aggregates in resolve_players.
+    return con.execute("""
+        SELECT p.person_id, p.display_name, p.from_year
+        FROM core.dim_person p
+        LEFT JOIN (
+            SELECT person_id, count(*) AS selections
+            FROM core.fact_all_star_selection GROUP BY person_id
+        ) a USING (person_id)
+        WHERE trim(p.display_name) <> '' AND upper(trim(p.display_name)) <> 'UNKNOWN'
+        ORDER BY a.selections DESC NULLS LAST, p.from_year DESC NULLS LAST,
+                 p.display_name, p.person_id
+    """).fetchall()
+
+
 def _act_resolve_players(con, _real: str, params: dict) -> dict:
     queries = [str(x).strip() for x in (params.get("names") or []) if str(x).strip()][:12]
     limit = max(1, min(int(params.get("limit") or 8), 25))
@@ -2378,6 +2393,7 @@ def _act_bref_fetch(_con, _real, params: dict) -> dict:
 
 DB_ACTIONS = {
     "status": _act_status,
+    "player_directory": _act_player_directory,
     "resolve_players": _act_resolve_players,
     "player_ledger": player_ledger,
     "player_dossier": _act_player_dossier,

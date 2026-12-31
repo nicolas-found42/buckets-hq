@@ -39,7 +39,7 @@ import { receipt } from './lib/daily.mjs';
 import { developIdea } from './lib/develop.mjs';
 import { refineIdea } from './lib/refine.mjs';
 import { startWriting, chooseWriter, stopWriting, makeNext, pauseWriting, writing, writers, recoverWriting } from './lib/writer.mjs';
-import { comparePlayers, extractPlayerMentions, gameBoxscore, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseRecordsBundle, warehouseStatus } from './lib/warehouse.mjs';
+import { comparePlayers, extractPlayerMentions, gameBoxscore, PLAYER_ALIASES, playerDirectory, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseRecordsBundle, warehouseStatus } from './lib/warehouse.mjs';
 import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './lib/franchises.mjs';
 import { getPlayerProfile } from './lib/player-profile.mjs';
 import { researchSlot } from './lib/player-sources.mjs';
@@ -244,6 +244,10 @@ const routes = {
     const { fingerprint, ...pub } = wh;
     return pub;
   },
+  'GET /api/vault/players': async () => ({
+    players: await playerDirectory().catch(() => null),
+    aliases: PLAYER_ALIASES,
+  }),
   'GET /api/vault/search': async (_, q) => {
     const query = need(q.get('q'), 'Player name');
     return resolvePlayers([query], 10);
