@@ -12,12 +12,18 @@ import { root, store, draft, db } from './helper.mjs';
 const code = import.meta.dirname + '/..';
 for (const f of ['server.mjs', 'lib', 'studio', 'dashboard', 'PLAYBOOK.md']) symlinkSync(code + '/' + f, root + '/' + f);
 mkdirSync(root + '/.local/bin', { recursive: true });
-for (const writer of ['codex', 'claude']) writeFileSync(root + '/.local/bin/' + writer, `#!${process.execPath}
+for (const writer of ['codex', 'claude', 'agy', 'opencode']) writeFileSync(root + '/.local/bin/' + writer, `#!${process.execPath}
 const fs = require('node:fs'), { DatabaseSync } = require('node:sqlite'), root = process.env.HQ_ROOT;
+if (process.argv[2] === 'models') {
+  if (${JSON.stringify(writer)} === 'agy') console.log('gemini-4-neon-xhigh           Gemini Neon (XHigh)');
+  if (${JSON.stringify(writer)} === 'opencode') console.log('opencode-go/deepseek-v4.1-flash\\nopencode-go/glm-5.4');
+  process.exit(0);
+}
 const db = new DatabaseSync(root + '/data/hq.sqlite');
 db.exec('PRAGMA busy_timeout = 10000;');
 const job = JSON.parse(db.prepare("SELECT value FROM kv_store WHERE key = 'writing_progress'").get().value);
 const prompt = fs.readFileSync(0, 'utf8');
+fs.writeFileSync(root + '/args-' + job.key, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), model: job.model }));
 fs.writeFileSync(root + '/' + job.key, prompt);
 const timer = setInterval(() => {
   if (!fs.existsSync(root + '/release-' + job.key)) return;
@@ -399,6 +405,66 @@ test('an existing draft can be sent back for its open lines, and only its words 
   assert.equal(after.production.revisions.at(-1).wording, true);
   assert.notEqual(reviewIssue(after), '');
   assert.equal((await store.listIdeas()).find(i => i.id === idea.id).post, post.id);
+});
+
+test('antigravity and opencode-go queue, run with selected models, expose /api/writers and work via CLI generate', async () => {
+  const catRes = await fetch(base + '/api/writers');
+  assert.equal(catRes.status, 200);
+  const { writers: catalog } = await catRes.json();
+  assert.deepEqual(catalog.map(w => w.id), ['codex', 'claude', 'antigravity', 'opencode-go']);
+  assert.ok(catalog.find(w => w.id === 'antigravity').models.some(m => m.id === 'gemini-4-neon-xhigh'));
+  assert.ok(catalog.find(w => w.id === 'opencode-go').models.some(m => m.id === 'opencode-go/glm-5.4'));
+
+  const agyIdea = await store.addIdea({ title: 'Antigravity test' });
+  const ocIdea = await store.addIdea({ title: 'OpenCode Go test' });
+  const a = await api({ id: agyIdea.id, writer: 'antigravity', model: 'gemini-4-neon-xhigh', date: '2099-01-01' });
+  const b = await api({ id: ocIdea.id, writer: 'opencode-go', model: 'glm-5.4', date: '2099-01-01' });
+  assert.equal(a.model, 'gemini-4-neon-xhigh');
+  assert.equal(b.model, 'opencode-go/glm-5.4');
+
+  try {
+    const agyStdin = JSON.parse(await prompt(a.key));
+    assert.equal(agyStdin.event, 'user');
+    assert.match(agyStdin.message.content, /Antigravity test/);
+    const agyArgs = JSON.parse(readFileSync(root + '/args-' + a.key, 'utf8'));
+    assert.equal(agyArgs.model, 'gemini-4-neon-xhigh');
+    assert.ok(agyArgs.argv.includes('--model') && agyArgs.argv.includes('gemini-4-neon-xhigh'));
+  } finally { release(a.key); }
+
+  try {
+    const ocPrompt = await prompt(b.key);
+    assert.match(ocPrompt, /OpenCode Go test/);
+    const ocArgs = JSON.parse(readFileSync(root + '/args-' + b.key, 'utf8'));
+    assert.equal(ocArgs.model, 'opencode-go/glm-5.4');
+    assert.ok(ocArgs.argv.includes('--model') && ocArgs.argv.includes('opencode-go/glm-5.4'));
+  } finally { release(b.key); }
+  await until(j => !j.running);
+
+  // Switching writer on a waiting job clears an incompatible model unless a new model is provided.
+  await api({ paused: true }, '/pause');
+  const swIdea = await store.addIdea({ title: 'Switch model test' });
+  const sw = await api({ id: swIdea.id, writer: 'opencode-go', model: 'glm-5.4', date: '2099-01-01' });
+  assert.equal(sw.model, 'opencode-go/glm-5.4');
+  const switched = await api({ key: sw.key, writer: 'antigravity' }, '/writer');
+  assert.equal(switched.writer, 'antigravity');
+  assert.equal(switched.model, undefined);
+  const switchedWithModel = await api({ key: sw.key, writer: 'antigravity', model: 'gemini-4-neon-xhigh' }, '/writer');
+  assert.equal(switchedWithModel.model, 'gemini-4-neon-xhigh');
+  await api({ key: sw.key }, '/stop');
+
+  // CLI generate supports explicit antigravity / opencode-go writer and model argument.
+  const { startDaily } = await import('../lib/daily.mjs');
+  await startDaily();
+  const cliIdea = await store.addIdea({ title: 'CLI OpenCode Go idea' });
+  const cli = spawn(process.execPath, [code + '/hq.mjs', 'generate', cliIdea.id, 'opencode-go', 'glm-5.4'], {
+    env: { HOME: root, HQ_ROOT: root, PORT: new URL(base).port }, stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  assert.equal((await once(cli, 'exit'))[0], 0);
+  const queued = (await api()).waiting.find(j => j.idea.id === cliIdea.id);
+  assert.equal(queued.writer, 'opencode-go');
+  assert.equal(queued.model, 'opencode-go/glm-5.4');
+  await api({ key: queued.key }, '/stop');
+  await api({ paused: false }, '/pause');
 });
 
 test('a second wording pass can reduce the open claims without changing the diagnosis', async () => {

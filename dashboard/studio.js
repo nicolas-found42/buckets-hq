@@ -3,6 +3,7 @@ import { report } from './creation.js';
 import { $, $$, esc, href, day, clock, file, api, act, toast, dialog, formData, reload, draw, guard, leaving, live, replaceRoute } from './app.js';
 import { ask } from './shell.js';
 import { fixWording, makePost, wireMaker } from './writer.js';
+import { writerName } from './writers.js';
 import { postCard } from './views.js';
 import { approve, datedNote, exported, move, slideStrip, status, toReview } from './plan.js';
 import { cleanTags, editorialNotes } from '/studio/editorial.mjs';
@@ -11,7 +12,6 @@ import { KINDS, LOOKS, inkOf, isKind, isOld, kindSlides, lookOf, rankLooks } fro
 import { plateFile } from '/studio/draw.mjs';
 const LABEL = { feet: 'Feet from the rim', made: 'Makes', of: 'Tries', leftName: 'Left name', rightName: 'Right name', headline: 'Headline', big: 'Big word', series: 'Series and subject', to: 'To', from: 'From', message: 'Message', note: 'The fact under the slip', display: 'Screen text', number: 'Number', player: 'Player', context: 'What the number is', punch: 'Punchline', date: 'Date', lines: 'Other stories, one per line', tag: 'Tag', body: 'Text', source: 'Source', rows: 'Rows, one per line, split with |', category: 'Ad category', line: 'Small line', phone: 'Phone number', label: 'What it counts', year: 'Year', name: 'Name', caption: 'Text under the clip', wanted: 'Clip to look for', find: 'Search words for the clip', credit: 'Credit', answer: 'Red handwriting', quote: 'Quote', left: 'Left value', right: 'Right value', };
 const LONG = new Set(['headline', 'message', 'body', 'punch', 'note', 'context', 'lines', 'rows', 'caption', 'wanted', 'line', 'display', 'label', 'date', 'quote', 'answer']);
-const WRITER = { claude: 'Claude', codex: 'Codex' };
 const CHECKS = ['Telephoned', 'Please call', 'Came to see you', 'Will call again', 'Returned your call', 'Urgent'];
 const range = (n, l, v, min, max, step) => `<label>${l} <span class="num" data-v="${n}">${v}</span><input type="range" name="${n}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
 
@@ -161,7 +161,7 @@ function editor(S, post, at) {
   const html = `<div class="head"><div class="row small"><a href="#studio">All posts</a>${before ? `<a href="#studio/${esc(before.id)}">Previous draft</a>` : ''}${after ? `<a href="#studio/${esc(after.id)}">Next draft</a>` : ''}${spot >= 0 ? `<span class="quiet">Draft ${spot + 1} of ${review.length}</span>` : ''}</div>${filingButtons(post)}</div>
     <div class="head"><h1>${esc(post.title)}</h1><div class="row"><button id="folder">Open files</button>${readOnly ? '' : `<button id="jev-gate">Check visuals & copy (Jev)</button><button class="plain" id="skip">${post.status === 'skipped' ? 'Bring back as a draft' : 'Skip this post'}</button>${post.status === 'draft' && !post.attempt ? '<button id="regen">Regenerate</button>' : ''}<button id="save">Save and export</button><button id="pub">Publish now</button>${post.status === 'skipped' ? '' : `<button class="main" id="ok">${planned ? 'Change when' : 'Approve'}</button>`}`}</div></div>
     <div id="gate-out" aria-live="polite"></div>
-    <p>${locked ? '' : planned ? '' : `Planned for ${day(post.date)}, ${clock(post.time)}. `}${esc(post.format)}. <span id="st">${status(post)}</span>${planned && !hostedBusy ? ` <button class="plain" id="unplan">${post.status === 'queued' ? 'Take it out of the queue' : 'Take it off the schedule'}</button>` : readOnly ? '' : ' <button class="plain" id="move">Move</button>'}</p>${post.idea ? `<p class="quiet">Made${WRITER[post.writer] ? ` by ${WRITER[post.writer]}` : ''} from the idea <a href="#ideas/all/${esc(post.idea)}">${esc(S.ideas.find(i => i.id === post.idea)?.title || post.idea)}</a>.</p>` : ''}
+    <p>${locked ? '' : planned ? '' : `Planned for ${day(post.date)}, ${clock(post.time)}. `}${esc(post.format)}. <span id="st">${status(post)}</span>${planned && !hostedBusy ? ` <button class="plain" id="unplan">${post.status === 'queued' ? 'Take it out of the queue' : 'Take it off the schedule'}</button>` : readOnly ? '' : ' <button class="plain" id="move">Move</button>'}</p>${post.idea ? `<p class="quiet">Made${post.writer ? ` by ${esc(writerName(post.writer))}` : ''} from the idea <a href="#ideas/all/${esc(post.idea)}">${esc(S.ideas.find(i => i.id === post.idea)?.title || post.idea)}</a>.</p>` : ''}
     ${post.regeneratedFrom ? `<p><a href="#studio/${esc(post.regeneratedFrom)}">View original draft</a></p>` : ''}
     ${hosted && post.status === 'draft' ? '' : report(post)}
     <div id="maker" data-draft="${esc(post.id)}" hidden></div>

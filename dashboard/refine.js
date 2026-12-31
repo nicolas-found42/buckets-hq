@@ -1,5 +1,6 @@
 import { choicesFor, genreFor, MEDIA } from '/studio/genres.mjs';
 import { $, act, api, esc, formData, href, reload, toast } from './app.js';
+import { rememberWriter, savedModel, savedWriter, wireWriterModel } from './writers.js';
 
 const PILLAR_LABELS = {
   meme: 'Meme', news: 'News', spotlight: 'Player spotlight', history: 'This day in history',
@@ -186,12 +187,14 @@ export function wireRefinement(form) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Idea writer');
   select.style.width = 'auto';
-  select.add(new Option('Codex', 'codex'));
-  select.add(new Option('Claude', 'claude'));
-  select.value = localStorage.getItem('writer') === 'claude' ? 'claude' : 'codex';
+  const modelSelect = document.createElement('select');
+  modelSelect.setAttribute('aria-label', 'Idea model');
+  modelSelect.className = 'model-select';
+  const initialWriter = savedWriter();
+  wireWriterModel(select, modelSelect, { initialWriter, initialModel: savedModel(initialWriter) });
   button.textContent = 'Refine idea';
   triageBtn.textContent = 'Quick check (Jev)';
-  save.after(select, button, triageBtn);
+  save.after(select, modelSelect, button, triageBtn);
   panel.className = 'refinement';
   panel.setAttribute('aria-live', 'polite');
   panel.hidden = true;
@@ -267,12 +270,12 @@ export function wireRefinement(form) {
       title.focus();
       return;
     }
-    button.disabled = select.disabled = true;
-    const writer = select.value, name = select.selectedOptions[0].text;
-    localStorage.setItem('writer', writer);
+    button.disabled = select.disabled = modelSelect.disabled = true;
+    const writer = select.value, model = modelSelect.value, name = select.selectedOptions[0]?.text || writer;
+    rememberWriter(writer, model);
     panel.textContent = `Jev and ${name} are consulting player profiles, News, History, Trends, Wikipedia, Web & Warehouse/BRef…`;
     try {
-      const result = await api('ideas/refine', { ...original, writer });
+      const result = await api('ideas/refine', { ...original, writer, ...(model && { model }) });
       if (!form.isConnected) return;
       if (JSON.stringify(original) !== JSON.stringify(formData(form))) {
         panel.textContent = 'Your idea changed. Refine again to include your edits.';
@@ -290,6 +293,6 @@ export function wireRefinement(form) {
         undo.focus();
       };
     } catch (e) { panel.textContent = e.message; }
-    finally { button.disabled = select.disabled = false; }
+    finally { button.disabled = select.disabled = false; modelSelect.disabled = !select.value; }
   };
 }

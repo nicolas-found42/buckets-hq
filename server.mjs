@@ -44,6 +44,7 @@ import { receipt } from './lib/daily.mjs';
 import { developIdea } from './lib/develop.mjs';
 import { refineIdea } from './lib/refine.mjs';
 import { startWriting, chooseWriter, stopWriting, makeNext, pauseWriting, writing, writers, recoverWriting } from './lib/writer.mjs';
+import { writerCatalog } from './lib/writers.mjs';
 import { comparePlayers, extractPlayerMentions, gameBoxscore, PLAYER_ALIASES, playerDirectory, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseRecordsBundle, warehouseStatus } from './lib/warehouse.mjs';
 import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './lib/franchises.mjs';
 import { getPlayerProfile } from './lib/player-profile.mjs';
@@ -224,6 +225,7 @@ const routes = {
       Object.assign(s, { file, start: 0, duration: Math.max(1, Math.min(60, Math.floor((clip.duration || 12) * 10) / 10)), credit: ['free', 'unlicensed'].includes(clip.rights) ? clip.credit : '' }); unapprove(post); });
     return renderPost(b.id);
   },
+  'GET /api/writers': async (_, q) => ({ writers: await writerCatalog({ refresh: q.get('refresh') === '1' }) }),
   'GET /api/write': async (_, q) => ({ ...await writing(q.get('key')), available: writers() }),
   'POST /api/write': b => startWriting(b),
   'POST /api/write/stop': b => stopWriting(b),

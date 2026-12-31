@@ -1,4 +1,5 @@
 import { $, $$, api, dialog, esc, href, live, toast } from './app.js';
+import { writerName } from './writers.js';
 import { exported, status as postStatus } from './plan.js';
 import { TEMPLATES } from '/studio/templates.mjs';
 
@@ -57,7 +58,7 @@ function scoreboard(job, detail, start, end) {
       <path d="M8 0v150M8 41a34 34 0 0 1 0 68M320 27H208v96h112M320 5H186a104 104 0 0 0 0 140h134M296 57v36"/>
       <circle cx="208" cy="75" r="36"/><circle cx="290" cy="75" r="6"/>
     </svg>
-    <div class="scoreline"><div><span class="live-label">${job.running ? '● In progress' : 'Generation finished'}</span> ${job.writer === 'claude' ? 'Claude' : 'Codex'}${job.fix ? ' · Fixing wording' : job.from ? ' · New version' : ''}${pass ? ' · Pass ' + pass : ''}</div>
+    <div class="scoreline"><div><span class="live-label">${job.running ? '● In progress' : 'Generation finished'}</span> ${esc(writerName(job.writer))}${job.resolvedModel || job.model ? ' · ' + esc(job.resolvedModel || job.model) : ''}${job.fix ? ' · Fixing wording' : job.from ? ' · New version' : ''}${pass ? ' · Pass ' + pass : ''}</div>
       <div>Elapsed ${timer(start, end)}</div></div>
     <h1>${esc(job.idea.title)}</h1>
     <div class="score-now"><strong>${esc(headline)}</strong>${job.running ? `<span class="since"><span>Since last update</span> ${timer(stamp)}</span>` : ''}</div>
