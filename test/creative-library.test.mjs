@@ -79,3 +79,15 @@ test('cover studies require inspected assets and different treatments, with slid
   const plan=planBeats(['Same','Same!'],null,{genre:'meme'});
   assert.match(plan.notes.join(' '),/repeats.*laugh/);
 });
+
+import { tasteFor, captionNotes, voiceFor } from '../lib/editorial-taste.mjs';
+test('genre feedback needs distinct decisions and separates editing from disapproval',()=>{
+  const one={post:'same',version:'v1',reason:'Weak opening',genre:'news',edits:['Cover']};
+  assert.deepEqual(tasteFor(Array(10).fill(one),'news'),[]);
+  const rows=Array.from({length:5},(_,i)=>({...one,post:'p'+i}));
+  assert.equal(tasteFor(rows,'news')[0].count,5);
+  assert.match(tasteFor(rows,'news')[1].signal,/unknown/);
+  assert.deepEqual(tasteFor(rows,'history'),[]);
+  assert.match(voiceFor('Wrong Number'),/deadpan/);
+  assert.equal(captionNotes('The joke is the clock froze',{slides:['clock']},'meme').length,1);
+});
