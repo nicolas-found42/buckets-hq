@@ -18,8 +18,8 @@ const section = i => `<section data-part="${modules[i][0]}"><h3><b>${String(i).p
 const span = row => row.yr===row.end ? season(row.yr) : (row.yr-1)+'–'+row.end;
 const line = r => r?.g ? `${num(r.g,0)} G · ${num(r.pts_pg)} PPG · ${num(r.trb_pg)} RPG · ${num(r.ast_pg)} APG` : 'No recorded games';
 const join = parts => parts.filter(x=>x!=null && x!=='').join(' · ');
-const fill = (value,color='var(--ice)') => `<i style="width:${Math.max(0,Math.min(100,value || 0))}%;background:${color}"></i>`;
-const chartColors = ['#f7be57','#57debb','#ff9380','#ea6174','#ab97ed','#61c8ff'];
+const fill = (value,color='var(--chunks)') => `<i style="width:${Math.max(0,Math.min(100,value || 0))}%;background:${color}"></i>`;
+const chartColors = ['#996100','#167142','#b24515','#bc2243','#7244b0','#075eb2'];
 
 function identity(p,regular) {
   const { bio:b, terminal:{ ref, stats, state, start, end, today } }=p;
@@ -35,7 +35,7 @@ function identity(p,regular) {
   const aliases=distinct([...(ref.aliases||[]),...(p.bref?.bio?.nicknames||[]).map(n=>n+' [BRef]'),...(p.bio.aliases||[]).slice(1).map(n=>n+' [HQ]')]).filter((n,i,a)=>a.findIndex(v=>v.split(' [')[0].toLowerCase()===n.split(' [')[0].toLowerCase())===i);
   const team=stats.lines.at(-1)?.tm || b.currentTeam;
   return `<div class="pt-id"><div><small>${esc(tag)} · NBA ${esc(p.personId ?? '—')} · ${esc(meta.bref_player_id || b.brefUrl?.split('/').pop()?.split('.')[0])}</small>
-    <h2>${esc(p.name)} <em>${state}</em></h2><b>${esc(ref.tagline || b.description || line(regular.career))}</b>
+    <h2>${esc(p.name)} <em data-state="${state}">${state}</em></h2><b>${esc(ref.tagline || b.description || line(regular.career))}</b>
     <p>${esc(aliases.slice(0,5).join(' · '))}</p></div><div>
     <div>${esc(vital)}</div><div>${esc(join([b.height || (meta.height_inches && meta.height_inches+' in'),b.weight || (meta.body_weight_lbs && meta.body_weight_lbs+' lb'),b.position || meta.primary_position,b.shoots && b.shoots+' hand']))}</div>
     <div>Entry · ${esc(ref.entry || b.draft || b.nbaDebut || stats.moves?.[0]?.description || 'Unverified')}</div>
@@ -203,7 +203,7 @@ function network(stats,c,index) {
       <small>${r.debut-1}–${r.finale} · Shared ${esc(r.shared)} · Differs ${esc(r.different)}</small></div>`).join('') || 'No comparable stat lines.'}</div>
     <div>${heading('Co-mentions · share / tone')}${c.entities.slice(0,8).map(e=>`<div class="pt-entry" data-target="peer-${esc(e.name)}">
       <b>${esc(e.name)} · ${num(e.share)}% · ${signed(e.net)}</b>
-      <div class="pt-tilt">${fill(Math.abs(e.net)/2,e.net<0?'#ff9380':'#57debb').replace('width:', 'margin-left:'+(50+Math.min(e.net,0)/2)+'%;width:')}</div>
+      <div class="pt-tilt">${fill(Math.abs(e.net)/2,e.net<0?'#bd461b':'#279445').replace('width:', 'margin-left:'+(50+Math.min(e.net,0)/2)+'%;width:')}</div>
       <small>${esc(e.context)}</small></div>`).join('') || 'No paired mentions.'}</div>
     <div>${index.slots('Lineage')}</div></div>`;
 }

@@ -37,7 +37,7 @@ function wireFiling(el, findPost, editor) {
           if (shelf === 'restore') await draw();
           else location.hash = 'studio';
         } else await draw({ keep: true });
-        toast(removing ? 'Moved to Trash' : shelf === 'later' ? 'Saved for later' : 'Restored to Studio as a draft');
+        toast(removing ? 'Moved to Trash' : shelf === 'later' ? 'Saved for later' : 'Restored to Studio as a draft', false, removing ? 'recycle' : 'balloon');
       } catch (e) {
         if (d) $('[role="alert"]', d).textContent = e.message;
         else toast(e.message, true);

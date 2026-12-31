@@ -1,4 +1,5 @@
 // Dashboard shell: state, routing and small helpers. Each view returns HTML and may wire up its own events.
+import { sound } from './sounds.js';
 import { views } from './views.js';
 import { studio, follow } from './studio.js';
 import { followWriter, generationView, generationCount } from './writer.js';
@@ -17,11 +18,11 @@ export async function api(path, body, method) {
   const r = await fetch(`/api/${path}`, body === undefined ? {} : { method: method || 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw Object.assign(new Error('The HQ did not answer. Is Buckets HQ still running?'), { down: true }); });
   const d = await r.json().catch(() => ({ error: 'The HQ gave an answer that can\'t be read. Quit Buckets HQ and open it again.' })); if (!r.ok) throw new Error(d.error || 'That did not work.'); return d;
 }
-let timer; export function toast(msg, bad) { const t = $('#toast'); t.className = bad ? 'bad' : ''; t.textContent = msg; clearTimeout(timer); timer = setTimeout(() => { t.textContent = ''; }, bad ? 8000 : 3500); }
+let timer; export function toast(msg, bad, cue = bad ? 'error' : 'balloon') { if (document.documentElement.classList.contains('on')) sound(cue); const t = $('#toast'); t.className = bad ? 'bad' : ''; t.textContent = msg; clearTimeout(timer); timer = setTimeout(() => { t.textContent = ''; }, bad ? 8000 : 3500); }
 // Runs an action from a button: shows it is working, reports failure, never leaves the button stuck.
 export async function act(btn, fn, done) { const was = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Working'; } try { const r = await fn(); if (done) toast(done); return r; } catch (e) { toast(e.message, true); } finally { if (btn?.isConnected) { btn.disabled = false; btn.textContent = was; } } }
 export function dialog(title, html, wire) {
-  const d = $('#dlg'); d.innerHTML = `<form method="dialog"><button class="plain x">Close</button></form><h1 id="dlg-title">${esc(title)}</h1>${html}`; wire?.(d); if (!d.open) d.showModal(); d.scrollTop = 0; return d;
+  const d = $('#dlg'); d.innerHTML = `<form method="dialog"><button class="plain x">Close</button></form><h1 id="dlg-title">${esc(title)}</h1>${html}`; wire?.(d); if (!d.open) { sound('default'); d.showModal(); } d.scrollTop = 0; return d;
 }
 $('#dlg').addEventListener('close', () => { $('#dlg').innerHTML = ''; });
 if (!('closedBy' in HTMLDialogElement.prototype)) { const d = $('#dlg'), out = e => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; }; let down = false; d.addEventListener('pointerdown', e => { down = out(e); }); d.addEventListener('pointerup', e => { if (down && out(e)) d.close(); }); }
@@ -72,4 +73,4 @@ let checking = false; async function keepUp(ask) {
 globalThis.hqSafe = () => leaving(true) && !typing() && !$('#dlg').open && !$('#ask').open; // the Mac app asks before it reloads the page
 setInterval(() => keepUp(), 30000); document.addEventListener('visibilitychange', () => keepUp(true));
 const drawn = reload().then(() => draw());
-Promise.all([drawn, logOn(drawn)]).then(() => { api('publish').then(p => { if (p.step) follow(); }).catch(() => { }); followWriter(); }).catch(e => { $('#main').innerHTML = e.down ? '<h1>The HQ is not running</h1><p>Open Buckets HQ from Applications, then reload this page.</p>' : `<h1>The HQ is running, but something it needs is broken</h1><p>${esc(e.message)}</p><p>Your posts and ideas are still in the folder, and an older copy is on GitHub. Ask Claude to fix this.</p>`; });
+Promise.all([drawn, logOn(drawn)]).then(() => { api('publish').then(p => { if (p.step) follow(); }).catch(() => { }); followWriter(); }).catch(e => { sound('critical-stop'); $('#main').innerHTML = e.down ? '<h1>The HQ is not running</h1><p>Open Buckets HQ from Applications, then reload this page.</p>' : `<h1>The HQ is running, but something it needs is broken</h1><p>${esc(e.message)}</p><p>Your posts and ideas are still in the folder, and an older copy is on GitHub. Ask Claude to fix this.</p>`; });
