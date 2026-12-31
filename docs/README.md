@@ -29,6 +29,10 @@ These files belong to your installation. Keep a private backup of them alongside
 
 [Idea research](cli.md#idea-sources) keeps its publisher catalog and article references in `kv_store` under `idea_publishers`. The separate six-hour search cache in `vault_cache` can expire without removing publishers. Use a full database backup to retain the catalog. `idea_engine_seen` remembers which suggestions were shown, saved or dismissed.
 
+Player profiles open from a saved copy in `player_profiles`. HQ also keeps source versions, excerpts, claims, quotations, statistics, relationships, open questions and research attempts in `player_research`. Each entry in `player_revisions` identifies the records used to assemble that version. If the saved copy becomes unreadable, HQ can reconstruct it locally. Earlier findings remain available after a correction or full rebuild.
+
+On first open after upgrading, HQ indexes existing profiles and any matching cached articles without changing the saved profiles or contacting providers. Both archive tables travel with the default database export. Restoring an older snapshot preserves research history already on this computer. Keep backups private because they contain source text and research notes.
+
 A checkout alone cannot tell you the latest queue order or how a post performed. Each copy of HQ keeps changing records in its own `data/hq.sqlite`. The dashboard, command line and writer share that database when they use the same folder.
 
 For local scheduling, a post's file says it is queued. SQLite holds the order, pace, next turn and pause setting. With [hosted posting](../README.md#hosted-posting), Cloudflare owns that schedule. SQLite caches the latest confirmed settings and each post file holds its hosted approval ID and state. Restoring files does not change the remote schedule. The file and database need to come from the same point in time when you [restore](backup.md#restore-on-another-mac).
