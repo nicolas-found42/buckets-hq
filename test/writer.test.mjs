@@ -363,6 +363,15 @@ test('a usage limit ends the request with its reason instead of trying the same 
   assert.equal(runsOf(key).length, 1);
 });
 
+function scriptRepairs(calls) {
+  scripted('codex', `db.close();
+const child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(code + '/lib/writer-tools.mjs')}, job.key], { env: { ...process.env, CHROME_PATH: root + '/.local/bin/no-render' } });
+const calls = ${JSON.stringify(calls)}; let id = 0;
+const next = () => calls.length ? child.stdin.write(JSON.stringify({ id: ++id, method: 'tools/call', params: { name: 'fix_wording', arguments: calls.shift() } }) + '\\n') : child.stdin.end();
+require('node:readline').createInterface({ input: child.stdout }).on('line', l => { fs.appendFileSync(root + '/fix-said-' + job.key, l + '\\n'); next(); });
+next();`);
+}
+
 test('an existing draft can be sent back for its open lines, and only its words change', async () => {
   const idea = await store.addIdea({ title: 'Idea behind a flagged draft' });
   const post = await flagged({ idea: idea.id, originalIdea: { id: idea.id, title: idea.title }, hashtags: ['Rim'], score: { kept: true } }, 'insufficient');
@@ -374,15 +383,10 @@ test('an existing draft can be sent back for its open lines, and only its words 
     { caption: 'He said "this was never on any page"', sources: [{ label: 'Unread', url: 'https://example.org/unread' }] },
     { slides: [{ slide: 2, set: { headline: 'A better ending' } }], caption: 'Plainly a joke' },
   ];
-  scripted('codex', `db.close();
-const child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(code + '/lib/writer-tools.mjs')}, job.key], { env: { ...process.env, CHROME_PATH: root + '/.local/bin/no-render' } });
-const calls = ${JSON.stringify(calls)}; let id = 0;
-const next = () => calls.length ? child.stdin.write(JSON.stringify({ id: ++id, method: 'tools/call', params: { name: 'fix_wording', arguments: calls.shift() } }) + '\\n') : child.stdin.end();
-require('node:readline').createInterface({ input: child.stdout }).on('line', l => { fs.appendFileSync(root + '/fix-said.txt', l + '\\n'); next(); });
-next();`);
+  scriptRepairs(calls);
   const { key, date } = await api({ fix: post.id, writer: 'codex' });
   assert.equal(date, post.date);
-  const done = await finished(key), said = readFileSync(root + '/fix-said.txt', 'utf8').trim().split('\n');
+  const done = await finished(key), said = readFileSync(root + '/fix-said-' + key, 'utf8').trim().split('\n');
   assert.match(said[0], /photo can't be changed here/);
   assert.match(said[0], /no slide 9/);
   assert.match(said[1], /Source not opened/);
@@ -395,4 +399,17 @@ next();`);
   assert.equal(after.production.revisions.at(-1).wording, true);
   assert.notEqual(reviewIssue(after), '');
   assert.equal((await store.listIdeas()).find(i => i.id === idea.id).post, post.id);
+});
+
+test('a second wording pass can reduce the open claims without changing the diagnosis', async () => {
+  const post = await flagged({ caption: 'First claim. Second claim. Third claim.', hashtags: ['Rim'] });
+  scriptRepairs([{ caption: 'Second claim. Third claim.' }, { caption: 'Third claim.' }]);
+  const { key } = await api({ fix: post.id, writer: 'codex' });
+  await finished(key);
+  const after = await store.readPost(post.id);
+  assert.equal(after.caption, 'Third claim.');
+  const repairs = after.production.revisions.filter(r => r.wording);
+  assert.equal(repairs.length, 2);
+  assert.ok(repairs[0].repair);
+  assert.equal(repairs[0].repair, repairs[1].repair);
 });

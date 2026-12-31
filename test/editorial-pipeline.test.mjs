@@ -172,3 +172,18 @@ test('paired replay rejects changes to inputs, reports abstentions and includes 
   after[1].assets = 'better';
   assert.throws(() => compareRuns([rows,after]),/Mismatched/);
 });
+
+test('a repeated repair requires the same open claims, locations and verdicts', async () => {
+  const { sameOpenClaims } = await import('../lib/editorial-brief.mjs');
+  const first = {text:'He led the team.',kind:'fact',result:'insufficient'};
+  const second = {...first,text:'He led the league.'};
+  const slide = (...claims) => [{where:'Slide 1',claims}];
+  const before = slide(first,second);
+  assert.ok(sameOpenClaims(before,slide(second,first,{...first,result:'supported'})));
+  assert.equal(sameOpenClaims(before,slide(second)),false);
+  assert.equal(sameOpenClaims(before,slide(first,{...second,result:'conflict'})),false);
+  assert.equal(sameOpenClaims(before,slide(first,first)),false);
+  assert.equal(sameOpenClaims(before,[{...before[0],where:'Caption'}]),false);
+  assert.equal(sameOpenClaims(before,slide({...first,result:'supported'},{...second,result:'supported'})),false);
+  assert.ok(sameOpenClaims([],[]));
+});
