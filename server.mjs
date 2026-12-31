@@ -42,6 +42,9 @@ import { startWriting, chooseWriter, stopWriting, makeNext, pauseWriting, writin
 import { comparePlayers, extractPlayerMentions, gameBoxscore, playerDossier, resolvePlayers, WAREHOUSE_ARCHETYPES, warehouseArchetypes, warehouseRecords, warehouseRecordsBundle, warehouseStatus } from './lib/warehouse.mjs';
 import { AMBIGUOUS_FRANCHISE_TERMS, FRANCHISES, resolveFranchiseQuery } from './lib/franchises.mjs';
 import { getPlayerProfile } from './lib/player-profile.mjs';
+import { researchSlot } from './lib/player-sources.mjs';
+import { savePlayerEvidence } from './lib/player-references.mjs';
+import { terminalProfile } from './lib/player-terminal.mjs';
 import { readBrefPage } from './lib/bref.mjs';
 import { cachedPitches, mineVaultStories } from './lib/alchemist.mjs';
 import { cachedGeneratedIdeas, generateIdeas, settleIdeas } from './lib/idea-engine.mjs';
@@ -249,9 +252,12 @@ const routes = {
     const id = q.get('id');
     return playerDossier(id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name'));
   },
+  'POST /api/player/research': b => researchSlot(b.personId,b.slot),
+  'POST /api/player/evidence': b => savePlayerEvidence(b),
   'GET /api/player/profile': async (_, q) => {
     const id = q.get('id');
     const target = id && /^\d+$/.test(id) ? Number(id) : need(q.get('name'), 'Player name');
+    if (q.get('terminal') === '1') return terminalProfile(target, { refresh: q.get('refresh') === '1' });
     return getPlayerProfile(target, { refresh: q.get('refresh') === '1', includeCollisions: true });
   },
   'GET /api/vault/compare': async (_, q) => comparePlayers(need(q.get('a'), 'First player'), need(q.get('b'), 'Second player')),
